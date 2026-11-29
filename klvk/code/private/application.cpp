@@ -452,7 +452,7 @@ void Application::RunImpl()
                 blessed.checkpoints->expected = state_->diagnostic_runner_->GetCheckpoints();
                 Filesystem::WriteFile(
                     *state_->write_checkpoints_path_,
-                    DiagnosticRunConfigToJson(blessed).dump(2) + "\n");
+                    klvk::AsBytes(DiagnosticRunConfigToJson(blessed).dump(2) + "\n"));
                 fmt::println(
                     "klvk: wrote {} checkpoint hash(es) to {}",
                     blessed.checkpoints->expected.size(),

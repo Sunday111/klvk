@@ -8,6 +8,7 @@ extern "C"
 #include <libavformat/avformat.h>
 }
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -283,23 +284,42 @@ void TestDiagnosticOutputWrites()
     auto cleanup = edt::OnScopeLeave([&] { std::filesystem::remove_all(root); });
 
     const std::filesystem::path path = root / "checkpoints.json";
-    klvk::Filesystem::WriteFile(path, "previous checkpoint contents");
+    constexpr std::array<u8, 4> binary{0, 0xff, '\r', '\n'};
+    klvk::Filesystem::WriteFile(path, binary);
+    std::array<u8, 6> storage{1, 0, 0, 0, 0, 2};
+    const auto destination = std::span{storage}.subspan(1, binary.size());
+    klvk::Filesystem::ReadFile(path, destination);
+    Ensure(std::ranges::equal(binary, destination), "binary file contents changed");
+    Ensure(storage.front() == 1 && storage.back() == 2, "read overwrote adjacent bytes");
+    EnsureThrows([&] { klvk::Filesystem::ReadFile(path, destination.first(3)); }, "short destination accepted");
+    EnsureThrows([&] { klvk::Filesystem::ReadFile(path, storage); }, "long destination accepted");
+    std::vector<u8> bytes{42};
+    klvk::Filesystem::ReadFile(path, bytes);
+    Ensure(std::ranges::equal(bytes, binary), "vector read did not replace the previous contents");
+    EnsureThrows([&] { klvk::Filesystem::ReadFile(root / "missing.bin", bytes); }, "missing input file accepted");
+    Ensure(std::ranges::equal(bytes, binary), "failed read changed the destination vector");
+    klvk::Filesystem::WriteFile(path, {});
+    klvk::Filesystem::ReadFile(path, bytes);
+    Ensure(bytes.empty(), "reading an empty file did not clear the vector");
+    klvk::Filesystem::ReadFile(path, {});
+    Ensure(klvk::Filesystem::FileSize(path) == 0, "empty write did not truncate the file");
+
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes("previous checkpoint contents"));
     constexpr std::string_view contents = "{\"checkpoints\": []}";
-    klvk::Filesystem::WriteFile(path, contents);
-    std::string written;
-    klvk::Filesystem::ReadFile(path, written);
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes(contents));
+    const std::string written = klvk::Filesystem::ReadTextFile(path);
     Ensure(written == contents, "diagnostic output was not flushed or truncated");
     EnsureThrows(
-        [&] { klvk::Filesystem::WriteFile(root / "missing" / "recording.json", contents); },
+        [&] { klvk::Filesystem::WriteFile(root / "missing" / "recording.json", klvk::AsBytes(contents)); },
         "an output open failure was ignored");
 
 #if defined(__linux__)
     Ensure(std::filesystem::exists("/dev/full"), "the full-device fixture is unavailable");
     EnsureThrows(
-        [&] { klvk::Filesystem::WriteFile("/dev/full", contents); },
+        [&] { klvk::Filesystem::WriteFile("/dev/full", klvk::AsBytes(contents)); },
         "a buffered output failure during close was ignored");
     EnsureThrows(
-        [] { klvk::Filesystem::WriteFile("/dev/full", std::string(16'384, 'x')); },
+        [] { klvk::Filesystem::WriteFile("/dev/full", klvk::AsBytes(std::string(16'384, 'x'))); },
         "a large output write failure was ignored");
 #endif
 }
@@ -380,7 +400,7 @@ void TestRecordedFrameClock()
         "fixed recording retained variable frame durations");
     auto application_only_document = klvk::DiagnosticRunConfigToJson(config);
     application_only_document["clock"].erase("imgui_frame_durations_seconds");
-    klvk::Filesystem::WriteFile(path, application_only_document.dump());
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes(application_only_document.dump()));
     const auto application_only_config = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
     Ensure(
         application_only_config.clock.frame_durations_ns == durations &&
@@ -407,7 +427,7 @@ void TestRecordedFrameClock()
     {
         auto document = klvk::DiagnosticRunConfigToJson(config);
         document["clock"] = invalid;
-        klvk::Filesystem::WriteFile(path, document.dump());
+        klvk::Filesystem::WriteFile(path, klvk::AsBytes(document.dump()));
         EnsureThrows(
             [&] { (void)klvk::LoadDiagnosticRunConfig(path, path.parent_path()); },
             "invalid recorded clock was accepted");

@@ -24,8 +24,7 @@ std::optional<ShaderConfig> ShaderConfigJson::Load(const std::filesystem::path& 
 {
     if (!std::filesystem::exists(path)) return std::nullopt;
 
-    std::string text;
-    Filesystem::ReadFile(path, text);
+    std::string text = Filesystem::ReadTextFile(path);
 
     ShaderConfig config;
     try

@@ -4,6 +4,7 @@
 #include <fmt/std.h>
 
 #include <fstream>
+#include <utility>
 
 #include "klvk/error_handling.hpp"
 
@@ -15,39 +16,56 @@
 namespace klvk
 {
 
-void Filesystem::ReadFile(const std::filesystem::path& path, std::string& buffer)
+size_t Filesystem::FileSize(const std::filesystem::path& path)
 {
-    buffer.clear();
-    AppendFileContentToBuffer(path, buffer);
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    ErrorHandling::Ensure(!error, "Failed to get size of {}: {}", path, error.message());
+    ErrorHandling::Ensure(std::in_range<size_t>(size), "File is too large: {}", path);
+    return static_cast<size_t>(size);
 }
 
-void Filesystem::WriteFile(const std::filesystem::path& path, std::string_view buffer)
+void Filesystem::ReadFile(const std::filesystem::path& path, std::span<u8> buffer)
 {
-    std::ofstream file(path);
-    klvk::ErrorHandling::Ensure(file.is_open(), "Failed to open file \"{}\" for write", path);
-    file << buffer;
+    ErrorHandling::Ensure(std::in_range<std::streamsize>(buffer.size()), "Read buffer is too large for {}", path);
+    std::ifstream file(path, std::ios::binary);
+    ErrorHandling::Ensure(file.is_open(), "Failed to open {} for reading", path);
+    if (!buffer.empty())
+    {
+        file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+        ErrorHandling::Ensure(file.good(), "Failed to read {} bytes from {}", buffer.size(), path);
+    }
+    ErrorHandling::Ensure(
+        file.peek() == std::char_traits<char>::eof() && !file.bad(),
+        "Failed to read all of {}",
+        path);
+}
+
+void Filesystem::ReadFile(const std::filesystem::path& path, std::vector<u8>& buffer)
+{
+    std::vector<u8> contents(FileSize(path));
+    ReadFile(path, std::span{contents});
+    buffer.swap(contents);
+}
+
+std::string Filesystem::ReadTextFile(const std::filesystem::path& path)
+{
+    std::string text(FileSize(path), '\0');
+    ReadFile(path, {reinterpret_cast<u8*>(text.data()), text.size()});
+    return text;
+}
+
+void Filesystem::WriteFile(const std::filesystem::path& path, std::span<const u8> buffer)
+{
+    ErrorHandling::Ensure(std::in_range<std::streamsize>(buffer.size()), "Write buffer is too large for {}", path);
+    std::ofstream file(path, std::ios::binary);
+    ErrorHandling::Ensure(file.is_open(), "Failed to open {} for writing", path);
+    if (!buffer.empty())
+    {
+        file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+    }
     file.close();
-    klvk::ErrorHandling::Ensure(file.good(), "Failed to write file \"{}\"", path);
-}
-
-void Filesystem::AppendFileContentToBuffer(const std::filesystem::path& path, std::string& buffer)
-{
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-
-    [[unlikely]] if (!file.is_open())
-    {
-        throw std::runtime_error(fmt::format("failed to open file {}", path));
-    }
-    const std::streamsize read_size = file.tellg();
-    file.seekg(0, std::ios::beg);
-
-    const size_t prev_size = buffer.size();
-    buffer.resize(prev_size + static_cast<size_t>(read_size));
-
-    [[unlikely]] if (!file.read(buffer.data() + prev_size, read_size))  // NOLINT
-    {
-        throw std::runtime_error(fmt::format("failed to read {} bytes from file {}", read_size, path));
-    }
+    ErrorHandling::Ensure(file.good(), "Failed to write {}", path);
 }
 
 void Filesystem::InstallFileAtomically(const std::filesystem::path& source, const std::filesystem::path& destination)
@@ -78,22 +96,29 @@ std::optional<std::filesystem::path> Filesystem::FindFirstWithExtension(
     std::filesystem::path& directory,
     const std::string_view& extension)
 {
-    for (const auto& entry : std::filesystem::directory_iterator(directory))
+    try
     {
-        if (const auto& path = entry.path(); !entry.is_directory())
+        for (const auto& entry : std::filesystem::directory_iterator(directory))
         {
-            const std::string filename = path.filename().string();
-            if (auto index = filename.find('.'); index != std::string::npos)
+            if (const auto& path = entry.path(); !entry.is_directory())
             {
-                if (auto ext = std::string_view(filename).substr(index + 1); ext == extension)
+                const std::string filename = path.filename().string();
+                if (auto index = filename.find('.'); index != std::string::npos)
                 {
-                    return path;
+                    if (auto ext = std::string_view(filename).substr(index + 1); ext == extension)
+                    {
+                        return path;
+                    }
                 }
             }
         }
-    }
 
-    return std::nullopt;
+        return std::nullopt;
+    }
+    catch (const std::filesystem::filesystem_error& error)
+    {
+        ErrorHandling::ThrowWithMessage("Failed to search {}: {}", directory, error.what());
+    }
 }
 
 }  // namespace klvk

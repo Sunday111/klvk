@@ -138,7 +138,7 @@ void DiagnosticInputRecorder::Write(
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
 
     const nlohmann::json document = DiagnosticRunConfigToJson(config);
-    Filesystem::WriteFile(path, document.dump(2) + "\n");
+    Filesystem::WriteFile(path, klvk::AsBytes(document.dump(2) + "\n"));
 }
 
 }  // namespace klvk

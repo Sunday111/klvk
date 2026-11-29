@@ -57,8 +57,7 @@ std::shared_ptr<const CompiledShader> ShaderCacheCoordinator::GetOrCompile(const
         "Shader source '{}' is outside shader root '{}'",
         canonical_path.string(),
         source_root_.string());
-    std::string source;
-    Filesystem::ReadFile(canonical_path, source);
+    std::string source = Filesystem::ReadTextFile(canonical_path);
     ErrorHandling::Ensure(
         canonical_path.extension() == ".slang",
         "Shader source '{}' is not Slang; it is the only language this compiles",
