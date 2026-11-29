@@ -22,6 +22,24 @@ public:
         }
     }
 
+    template <typename A, typename B, typename Exception = cpptrace::runtime_error, typename... Args>
+    static constexpr void ExpectEq(A&& a, B&& b, fmt::format_string<Args...> format, Args&&... args)
+    {
+        if (!(std::forward<A>(a) == std::forward<B>(b)))
+        {
+            throw Exception(fmt::format(format, std::forward<Args>(args)...));
+        }
+    }
+
+    template <typename A, typename B, typename Exception = cpptrace::runtime_error, typename... Args>
+    static constexpr void ExpectNe(A&& a, B&& b, fmt::format_string<Args...> format, Args&&... args)
+    {
+        if (std::forward<A>(a) == std::forward<B>(b))
+        {
+            throw Exception(fmt::format(format, std::forward<Args>(args)...));
+        }
+    }
+
     template <typename... Args>
     static auto RuntimeErrorWithMessage(fmt::format_string<Args...> format, Args&&... args)
     {
