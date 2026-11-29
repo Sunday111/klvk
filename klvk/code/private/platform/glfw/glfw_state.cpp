@@ -91,6 +91,13 @@ bool GlfwState::InitializeImGui(Window& window) const
 {
     auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
     if (!ImGui_ImplGlfw_InitForVulkan(handle, true)) return false;
+    const float content_scale = ImGui_ImplGlfw_GetContentScaleForWindow(handle);
+    if (content_scale > 0.f)
+    {
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.ScaleAllSizes(content_scale);
+        style.FontScaleDpi = content_scale;
+    }
     glfwSetKeyCallback(
         handle,
         [](GLFWwindow* glfw_window, int key, int scancode, int action, int mods)

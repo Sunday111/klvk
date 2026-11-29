@@ -80,8 +80,6 @@ void ApplicationImGui::Initialize(
     GlfwState& glfw,
     Window& window,
     bool offscreen,
-    edt::Vec2f content_scale,
-    edt::Vec2f framebuffer_scale,
     const std::optional<std::filesystem::path>& ini_path,
     const std::filesystem::path& font_path)
 {
@@ -142,16 +140,8 @@ void ApplicationImGui::Initialize(
     ErrorHandling::Ensure(ImGui_ImplVulkan_Init(&init_info), "Failed to initialize imgui vulkan backend");
     vulkan_initialized_ = true;
 
-    ImGui::GetStyle().ScaleAllSizes(content_scale.x() / framebuffer_scale.x());
-    ImGuiIO& io = ImGui::GetIO();
-
-    ImFontConfig font_config{};
-    constexpr float font_size_points = 10.f;
-    constexpr float base_logical_dots_per_inch = 96.f;
-    font_config.SizePixels =
-        PointsToPixels(font_size_points, base_logical_dots_per_inch * content_scale.y()) / framebuffer_scale.y();
-    font_config.RasterizerDensity = framebuffer_scale.y();
-    ImFont* font = io.Fonts->AddFontFromFileTTF(font_path.string().c_str(), font_config.SizePixels, &font_config);
+    constexpr float font_size_pixels = PointsToPixels(10.f, 96.f);
+    ImFont* font = ImGui::GetIO().Fonts->AddFontFromFileTTF(font_path.string().c_str(), font_size_pixels);
     ErrorHandling::Ensure(font != nullptr, "Failed to load ImGui font from {}", font_path.string());
 }
 
