@@ -102,8 +102,9 @@ void DiagnosticRunConfigJson::ValidateCombination(const DiagnosticRunConfig& con
     }
 
     ErrorHandling::Ensure(
-        config.HasExitCondition() || config.ResumesLiveAfterReplay(),
-        "An exit condition is required except for visible recorded-clock replay");
+        config.HasExitCondition() || config.ResumesLiveAfterReplay() ||
+            (config.presentation == DiagnosticPresentation::Visible && config.clock.fixed_step_ns.has_value()),
+        "An exit condition is required except for visible runs with a fixed or recorded clock");
     if (config.ResumesLiveAfterReplay())
     {
         const u64 elapsed =

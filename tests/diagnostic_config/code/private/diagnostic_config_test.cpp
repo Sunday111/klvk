@@ -327,16 +327,23 @@ void TestVisibleReplayWithoutExit()
     auto invalid = document;
     invalid["exit"] = nlohmann::json::object();
     EnsureThrows([&] { (void)load(invalid); }, "empty exit was accepted");
+    auto fixed = document;
+    fixed["clock"] = {{"mode", "fixed"}, {"step_ns", 16'666'667}};
+    const auto fixed_config = load(fixed);
+    Ensure(!fixed_config.HasExitCondition() && !fixed_config.ResumesLiveAfterReplay(), "unexpected fixed-clock exit");
+    Ensure(load(klvk::DiagnosticRunConfigToJson(fixed_config)).clock.fixed_step_ns == 16'666'667, "fixed step lost");
     for (const auto* presentation : {"hidden", "offscreen"})
     {
         invalid = document;
         invalid["presentation"] = presentation;
         invalid["framebuffer_size"] = {64, 48};
         EnsureThrows([&] { (void)load(invalid); }, "headless replay without exit was accepted");
+        invalid["clock"] = fixed["clock"];
+        EnsureThrows([&] { (void)load(invalid); }, "headless fixed clock without exit was accepted");
     }
     invalid = document;
-    invalid["clock"] = {{"mode", "fixed"}, {"step_ns", 10}};
-    EnsureThrows([&] { (void)load(invalid); }, "unbounded fixed replay without exit was accepted");
+    invalid.erase("clock");
+    EnsureThrows([&] { (void)load(invalid); }, "visible run without a clock or exit was accepted");
     for (const auto& trigger : std::vector<nlohmann::json>{{{"frame", 3}}, {{"time_ns", 31}}})
     {
         invalid = document;

@@ -261,10 +261,13 @@ it as useful coverage.
 
 ## Exit behavior
 
-`exit` may be omitted for visible recorded-clock replay that should continue as a live run. Otherwise it contains
-exactly one of `frame`, `time_ns`, `time_seconds`, or `after_last_capture`. The last form waits for all
-requested captures to be submitted. Before `RunWithArguments` returns, klvk finishes framebuffer writes and video
-encoding.
+Visible runs may omit `exit` with a fixed or recorded clock. A fixed clock keeps its step until you close the
+window. When recording input, close the window to finish and save the recording. Escape switches to live timing.
+A recorded clock resumes live operation after the last recorded frame. Hidden and offscreen runs require `exit`.
+
+When present, `exit` contains exactly one of `frame`, `time_ns`, `time_seconds`, or `after_last_capture`. The last
+form waits for all requested captures to be submitted. Before `RunWithArguments` returns, klvk finishes framebuffer
+writes and video encoding.
 
 Applications that display progress can query a frame-based endpoint with `GetDiagnosticExitFrame`. It is empty for
 ordinary runs and for diagnostic runs without a frame exit.
