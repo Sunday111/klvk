@@ -69,6 +69,8 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     {
         result["framebuffer_size"] = {config.framebuffer_size->x(), config.framebuffer_size->y()};
     }
+    result["show_diagnostic_window"] = config.show_diagnostic_window;
+    if (!config.initial_imgui_settings.empty()) result["initial_imgui_settings"] = config.initial_imgui_settings;
     if (config.initial_cursor_position.has_value())
     {
         result["initial_cursor_position"] = {config.initial_cursor_position->x(), config.initial_cursor_position->y()};

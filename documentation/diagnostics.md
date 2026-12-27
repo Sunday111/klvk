@@ -119,6 +119,10 @@ The result uses offscreen presentation, the recorded framebuffer size, a recorde
 exit at the session's final frame. File-dialog answers obtained through `Application::OpenFileDialog` and
 `SaveFileDialog` are recorded too. Add `captures` or `checkpoints` to derive output from the replay.
 
+The optional `initial_imgui_settings` string holds ImGui's INI data at the start of recording. Replay loads it
+before the first frame so clicks land on the same controls. It neither reads nor writes the local `imgui.ini`.
+Without this field, replay starts with the application's default layout.
+
 Events are pinned to the frame on which they arrived rather than wall-clock time. Consecutive cursor movements in
 one frame collapse to their final position.
 
@@ -276,7 +280,8 @@ ordinary runs and for diagnostic runs without a frame exit.
 
 Ordinary interactive applications contain a collapsed `klvk Diagnostics` ImGui window. It can start Linux `perf` on
 the current process, pause and resume recording, stop it, and export the result to the Linux perf text format accepted
-by [Speedscope](https://www.speedscope.app). Configured diagnostic runs omit this window so it cannot change captures.
+by [Speedscope](https://www.speedscope.app). Recordings store the panel's visibility in `show_diagnostic_window`.
+Replay restores the panel with profiling controls disabled. The field defaults to `false` for diagnostic runs.
 
 Profiles are stored under `perf-recordings/klvk-profile-<process-id>` next to `content`, with a numeric suffix when the
 directory already exists. `perf` must be installed and permitted to profile the process.

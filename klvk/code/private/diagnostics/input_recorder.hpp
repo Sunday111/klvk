@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "edt/math/matrix.hpp"
@@ -32,6 +34,11 @@ public:
 
     // Input arriving from now on belongs to this one-based frame.
     void BeginFrame(u64 frame) noexcept;
+    void RecordInitialUi(std::string_view settings, bool show_diagnostic_window)
+    {
+        initial_imgui_settings_ = settings;
+        show_diagnostic_window_ = show_diagnostic_window;
+    }
     void RecordFrameDuration(u64 duration_ns, float imgui_duration_seconds);
 
     // A file dialog the application put in front of the user, and what came back.
@@ -70,6 +77,8 @@ private:
     std::vector<u64> frame_durations_ns_;
     std::vector<float> imgui_frame_durations_seconds_;
     std::vector<DiagnosticDialogConfig> dialogs_;
+    std::string initial_imgui_settings_;
+    bool show_diagnostic_window_ = false;
     edt::Vec2f initial_cursor_position_;
     edt::Vec2f last_recorded_position_;
     u64 current_frame_ = 1;

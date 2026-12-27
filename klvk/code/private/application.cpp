@@ -354,8 +354,12 @@ void Application::Initialize()
         state_->offscreen_,
         imgui_ini_path,
         font_path);
+    if (state_->diagnostic_config_)
+    {
+        ApplicationImGui::LoadSettings(state_->diagnostic_config_->initial_imgui_settings);
+    }
 
-    if (!state_->diagnostic_config_.has_value())
+    if (!state_->diagnostic_config_ || state_->diagnostic_config_->show_diagnostic_window)
     {
         const std::filesystem::path output_root = state_->executable_dir_ / "perf-recordings";
         const std::string output_name = fmt::format("klvk-profile-{}", os::GetProcessId());
@@ -697,6 +701,12 @@ void Application::PreTick()
     const float imgui_duration = ApplicationImGui::BeginFrame(imgui_step, recorded_imgui_duration);
     if (state_->input_recorder_)
     {
+        if (state_->completed_frames_ == 0)
+        {
+            state_->input_recorder_->RecordInitialUi(
+                ApplicationImGui::SaveSettings(),
+                state_->diagnostic_window_ != nullptr);
+        }
         state_->input_recorder_->RecordFrameDuration(
             state_->frame_clock_.GetLastFrameDurationNanoseconds(),
             imgui_duration);
@@ -716,7 +726,8 @@ void Application::PostTick()
     }
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
-    if (state_->diagnostic_window_) state_->diagnostic_window_->Draw();
+    if (state_->diagnostic_window_)
+        state_->diagnostic_window_->Draw(state_->diagnostic_runner_ && !state_->replay_finished_);
     if (state_->diagnostic_runner_ && !state_->replay_finished_ &&
         state_->diagnostic_config_->presentation == DiagnosticPresentation::Visible)
     {

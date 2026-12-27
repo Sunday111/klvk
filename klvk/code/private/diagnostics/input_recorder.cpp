@@ -116,6 +116,8 @@ void DiagnosticInputRecorder::Write(
     config.presentation = DiagnosticPresentation::Offscreen;
     config.framebuffer_size = framebuffer_size;
     config.initial_cursor_position = initial_cursor_position_;
+    config.initial_imgui_settings = initial_imgui_settings_;
+    config.show_diagnostic_window = show_diagnostic_window_;
     config.clock.fixed_step_ns = fixed_step_ns;
     if (!fixed_step_ns.has_value())
     {

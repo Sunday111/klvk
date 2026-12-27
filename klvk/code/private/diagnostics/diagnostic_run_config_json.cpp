@@ -335,6 +335,8 @@ DiagnosticRunConfig DiagnosticRunConfigJson::Read(
          "presentation",
          "framebuffer_size",
          "initial_cursor_position",
+         "initial_imgui_settings",
+         "show_diagnostic_window",
          "clock",
          "input",
          "captures",
@@ -358,6 +360,11 @@ DiagnosticRunConfig DiagnosticRunConfigJson::Read(
     }
     if (presentation_override) config.presentation = *presentation_override;
     config.framebuffer_size = ReadFramebufferSize(root);
+    if (const auto show = root.OptionalField("show_diagnostic_window")) config.show_diagnostic_window = show->Bool();
+    if (const auto settings = root.OptionalField("initial_imgui_settings"))
+    {
+        config.initial_imgui_settings = settings->String();
+    }
     if (const auto position = root.OptionalField("initial_cursor_position"))
     {
         config.initial_cursor_position = ReadFloatVector(*position);

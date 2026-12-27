@@ -16,7 +16,7 @@ public:
     DiagnosticWindow(PerfRecorder& perf_recorder, SpeedscopeExporter& speedscope_exporter) noexcept;
     ~DiagnosticWindow();
 
-    void Draw();
+    void Draw(bool replaying);
 
 private:
     struct ExportJob;

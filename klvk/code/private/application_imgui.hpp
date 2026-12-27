@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "klvk/integral_aliases.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
@@ -29,6 +30,8 @@ public:
     void Shutdown(GlfwState& glfw);
 
     void PrepareFrame(GlfwState& glfw, bool offscreen, vk::Extent2D extent) const;
+    static void LoadSettings(const std::string& settings);
+    [[nodiscard]] static std::string_view SaveSettings();
     static float BeginFrame(
         std::optional<u64> fixed_step_nanoseconds,
         std::optional<float> recorded_duration_seconds = std::nullopt);

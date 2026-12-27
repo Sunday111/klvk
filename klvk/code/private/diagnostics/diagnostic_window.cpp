@@ -123,7 +123,7 @@ DiagnosticWindow::ExportJob* DiagnosticWindow::FindExport(const std::filesystem:
     return nullptr;
 }
 
-void DiagnosticWindow::Draw()
+void DiagnosticWindow::Draw(bool replaying)
 {
     perf_recorder_.Update();
 
@@ -131,6 +131,7 @@ void DiagnosticWindow::Draw()
     const bool expanded = ImGui::Begin("klvk Diagnostics");
     if (expanded && ImGui::CollapsingHeader("CPU profiler", ImGuiTreeNodeFlags_DefaultOpen))
     {
+        ImGui::BeginDisabled(replaying);
         if (!perf_recorder_.IsAvailable())
         {
             ImGui::TextUnformatted(perf_recorder_.GetLastError().c_str());
@@ -247,6 +248,7 @@ void DiagnosticWindow::Draw()
                 DrawWrappedText(perf_recorder_.GetLastError());
             }
         }
+        ImGui::EndDisabled();
     }
     ImGui::End();
 }

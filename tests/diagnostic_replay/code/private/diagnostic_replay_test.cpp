@@ -356,6 +356,7 @@ void TestRecordedFrameClock()
     Ensure(
         config.initial_cursor_position == edt::Vec2f{160.f, 120.f},
         "recorded frame clock lost the initial cursor position");
+    Ensure(!config.show_diagnostic_window, "recording added a diagnostic window");
     Ensure(!config.clock.fixed_step_ns.has_value(), "recording substituted a fixed simulation clock");
     Ensure(config.input.size() == 1 && config.input.front().frame == 20, "recording changed input frame association");
     Ensure(config.clock.frame_durations_ns == durations, "recording did not preserve measured frame durations");
@@ -488,7 +489,7 @@ void TestReplayPacingAndLiveContinuation()
     Ensure(clock.GetRelativeTimeSeconds(2) >= 0.6f, "relative live time lost the recorded time offset");
 }
 
-void TestRecordedImGuiTiming()
+void TestRecordedImGuiTimingAndLayout()
 {
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
     Ensure(glfwInit() == GLFW_TRUE, "failed to initialize headless GLFW");
@@ -515,6 +516,13 @@ void TestRecordedImGuiTiming()
         auto shutdown_backend = edt::OnScopeLeave([] { ImGui_ImplGlfw_Shutdown(); });
         const auto config =
             replay ? klvk::LoadDiagnosticRunConfig(path, path.parent_path()) : klvk::DiagnosticRunConfig{};
+        if (replay)
+        {
+            Ensure(config.show_diagnostic_window, "recording lost the diagnostic window");
+            klvk::ApplicationImGui::LoadSettings(config.initial_imgui_settings);
+        }
+        else
+            ImGui::LoadIniSettingsFromMemory("[Window][Controls]\nPos=80,80\nSize=120,100\n\n");
         constexpr std::array times{1.0, 1.016666667, 1.6};
         for (size_t frame = 0; frame != times.size(); ++frame)
         {
@@ -534,17 +542,23 @@ void TestRecordedImGuiTiming()
             }
             else
             {
+                if (frame == 0) recorder.RecordInitialUi(klvk::ApplicationImGui::SaveSettings(), true);
                 live_durations[frame] = duration;
                 recorder.BeginFrame(frame + 1);
                 recorder.RecordFrameDuration(16'666'667, duration);
             }
+            ImGui::SetNextWindowPos({200.f, 10.f}, ImGuiCond_FirstUseEver);
+            ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_NoTitleBar);
+            ImGui::Button("Action", {60.f, 40.f});
             if (frame == 2)
             {
+                Ensure(ImGui::IsItemClicked(), "click missed the button in the saved window layout");
                 Ensure(ImGui::IsMouseClicked(ImGuiMouseButton_Left), "timing test lost the second click");
                 Ensure(
                     !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
                     "replay turned separate clicks into a double click");
             }
+            ImGui::End();
             ImGui::EndFrame();
         }
         if (!replay) recorder.Write({320, 240}, std::nullopt, nlohmann::json::object(), path.parent_path());
@@ -561,7 +575,7 @@ void Run()
 {
     TestRecordedFrameClock();
     TestReplayPacingAndLiveContinuation();
-    TestRecordedImGuiTiming();
+    TestRecordedImGuiTimingAndLayout();
     TestFramePhasesAndCompletion();
     TestTimeCatchUpAndAfterLastCapture();
     TestCheckpointCapturePlan();

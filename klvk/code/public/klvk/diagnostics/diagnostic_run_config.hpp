@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -165,6 +166,8 @@ struct DiagnosticRunConfig
     DiagnosticPresentation presentation = DiagnosticPresentation::Hidden;
     std::optional<edt::Vec2<u32>> framebuffer_size;
     std::optional<edt::Vec2f> initial_cursor_position;
+    std::string initial_imgui_settings;
+    bool show_diagnostic_window = false;
     DiagnosticClockConfig clock;
     std::vector<DiagnosticInputConfig> input;
     std::vector<DiagnosticCaptureConfig> captures;

@@ -181,6 +181,16 @@ void ApplicationImGui::PrepareFrame(GlfwState& glfw, bool offscreen, vk::Extent2
     }
 }
 
+void ApplicationImGui::LoadSettings(const std::string& settings)
+{
+    if (!settings.empty()) ImGui::LoadIniSettingsFromMemory(settings.data(), settings.size());
+}
+
+std::string_view ApplicationImGui::SaveSettings()
+{
+    return ImGui::SaveIniSettingsToMemory();
+}
+
 float ApplicationImGui::BeginFrame(
     std::optional<u64> fixed_step_nanoseconds,
     std::optional<float> recorded_duration_seconds)
