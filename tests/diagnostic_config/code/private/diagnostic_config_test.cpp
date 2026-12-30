@@ -1,16 +1,20 @@
 #include <fmt/core.h>
+#include <fmt/ranges.h>
 
 #include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/run_config.hpp"
 
 namespace
 {
@@ -56,15 +60,15 @@ void TestExactNanosecondTimes()
     Write(
         path,
         R"({
-            "version": 1,
+            "version": 2,
             "presentation": "offscreen",
-            "framebuffer_size": [64, 48],
+            "size": [64, 48],
             "clock": {"mode": "fixed", "step_ns": 16666667},
             "input": [{"time_ns": 1, "type": "key", "key": "w", "action": "press"}],
             "captures": [{"time_ns": 250000000, "path": "captures/exact.ppm"}],
             "exit": {"time_ns": 1000000000}
         })");
-    const klvk::DiagnosticRunConfig config = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+    const klvk::RunConfig config = klvk::LoadRunConfig(path, path.parent_path());
     Ensure(config.clock.fixed_step_ns == 16'666'667, "clock.step_ns was not parsed exactly");
     Ensure(config.input.front().time_ns == 1, "a one-nanosecond input trigger was not preserved");
     Ensure(config.captures.front().time_ns == 250'000'000, "capture time_ns was not parsed exactly");
@@ -75,46 +79,46 @@ void TestExactNanosecondTimes()
     Write(
         seconds_path,
         R"({
-            "version": 1,
-            "framebuffer_size": [64, 48],
+            "version": 2,
+            "size": [64, 48],
             "captures": [{"time_seconds": 0.25, "path": "captures/exact.ppm"}],
             "exit": {"after_last_capture": true}
         })");
-    const klvk::DiagnosticRunConfig seconds = klvk::LoadDiagnosticRunConfig(seconds_path, seconds_path.parent_path());
+    const klvk::RunConfig seconds = klvk::LoadRunConfig(seconds_path, seconds_path.parent_path());
     Ensure(
         seconds.captures.front().time_ns == config.captures.front().time_ns,
         "the seconds and nanosecond spellings disagree");
 
     constexpr std::array<std::string_view, 12> invalid_documents{
         // Both spellings on one trigger.
-        R"({"version":1,"framebuffer_size":[64,48],"captures":[{"time_seconds":0.25,"time_ns":250000000,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"exit":{"time_seconds":1,"time_ns":1000000000}})",
+        R"({"version":2,"size":[64,48],"captures":[{"time_seconds":0.25,"time_ns":250000000,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"exit":{"time_seconds":1,"time_ns":1000000000}})",
         // Both spellings on the clock, and a clock with neither.
-        R"({"version":1,"clock":{"mode":"fixed","step_seconds":0.02,"step_ns":20000000},"exit":{"frame":1}})",
-        R"({"version":1,"clock":{"mode":"fixed"},"exit":{"frame":1}})",
+        R"({"version":2,"clock":{"mode":"fixed","fps":50,"step_ns":20000000},"exit":{"frame":1}})",
+        R"({"version":2,"clock":{"mode":"fixed"},"exit":{"frame":1}})",
         // A nanosecond trigger must be a non-negative integer.
-        R"({"version":1,"exit":{"time_ns":-1}})",
-        R"({"version":1,"exit":{"time_ns":0.5}})",
+        R"({"version":2,"exit":{"time_ns":-1}})",
+        R"({"version":2,"exit":{"time_ns":0.5}})",
         // Checkpoints need a framebuffer, a frame-based exit, and a positive period.
-        R"({"version":1,"framebuffer_size":[64,48],"checkpoints":{"every_frames":10},"exit":{"time_ns":1}})",
-        R"({"version":1,"checkpoints":{"every_frames":10},"exit":{"frame":100}})",
-        R"({"version":1,"framebuffer_size":[64,48],"checkpoints":{"every_frames":0},"exit":{"frame":100}})",
+        R"({"version":2,"size":[64,48],"checkpoints":{"every_frames":10},"exit":{"time_ns":1}})",
+        R"({"version":2,"checkpoints":{"every_frames":10},"exit":{"frame":100}})",
+        R"({"version":2,"size":[64,48],"checkpoints":{"every_frames":0},"exit":{"frame":100}})",
         // A hash entry must sit on a multiple of the period and inside the run.
-        R"({"version":1,"framebuffer_size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":15,"hash":1}]},"exit":{"frame":100}})",
-        R"({"version":1,"framebuffer_size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":110,"hash":1}]},"exit":{"frame":100}})",
-        R"({"version":1,"framebuffer_size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":10,"hash":1},{"frame":10,"hash":2}]},"exit":{"frame":100}})"};
+        R"({"version":2,"size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":15,"hash":1}]},"exit":{"frame":100}})",
+        R"({"version":2,"size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":110,"hash":1}]},"exit":{"frame":100}})",
+        R"({"version":2,"size":[64,48],"checkpoints":{"every_frames":10,"hashes":[{"frame":10,"hash":1},{"frame":10,"hash":2}]},"exit":{"frame":100}})"};
     for (size_t index = 0; index != invalid_documents.size(); ++index)
     {
         const std::filesystem::path invalid = root / ("invalid_ns_" + std::to_string(index) + ".json");
         Write(invalid, invalid_documents[index]);
         EnsureThrows(
-            [&] { (void)klvk::LoadDiagnosticRunConfig(invalid, invalid.parent_path()); },
+            [&] { (void)klvk::LoadRunConfig(invalid, invalid.parent_path()); },
             "invalid nanosecond document was accepted");
     }
     std::filesystem::remove_all(root);
 }
 
-// The recorder writes configurations through DiagnosticRunConfigToJson and the
+// The recorder writes configurations through RunConfigToJson and the
 // replay reads them back through the parser. If the two vocabularies ever drift
 // apart a recording stops replaying, so round-trip every field here.
 void TestConfigSerializationRoundTrip()
@@ -124,35 +128,32 @@ void TestConfigSerializationRoundTrip()
         std::filesystem::temp_directory_path() / ("klvk_diagnostic_roundtrip_test_" + std::to_string(nonce));
     std::filesystem::create_directories(root);
 
-    klvk::DiagnosticRunConfig original;
-    original.presentation = klvk::DiagnosticPresentation::Offscreen;
+    klvk::RunConfig original;
+    original.presentation = klvk::Presentation::Offscreen;
     original.framebuffer_size = edt::Vec2<u32>{640, 480};
     original.initial_cursor_position = edt::Vec2f{123.5f, -7.25f};
     original.clock.fixed_step_ns = 16'666'667;
     original.input = {
-        {.frame = 1, .time_ns = std::nullopt, .event = klvk::DiagnosticMouseMoveInput{.position = {12.5f, 34.25f}}},
+        {.frame = 1, .time_ns = std::nullopt, .event = klvk::MouseMoveInput{.position = {12.5f, 34.25f}}},
         {.frame = 2,
          .time_ns = std::nullopt,
-         .event =
-             klvk::DiagnosticMouseButtonInput{
-                 .button = klvk::MouseButton::Button5,
-                 .action = klvk::InputAction::Press}},
-        {.frame = 3, .time_ns = std::nullopt, .event = klvk::DiagnosticMouseScrollInput{.offset = {-1.5f, 2.f}}},
+         .event = klvk::MouseButtonInput{.button = klvk::MouseButton::Button5, .action = klvk::InputAction::Press}},
+        {.frame = 3, .time_ns = std::nullopt, .event = klvk::MouseScrollInput{.offset = {-1.5f, 2.f}}},
         {.frame = 4,
          .time_ns = std::nullopt,
-         .event = klvk::DiagnosticKeyInput{.key = klvk::Key::LeftCtrl, .action = klvk::InputAction::Release}},
-        {.frame = 4, .time_ns = std::nullopt, .event = klvk::DiagnosticTextInput{.codepoint = 0x1F642}}};
+         .event = klvk::KeyInput{.key = klvk::Key::LeftCtrl, .action = klvk::InputAction::Release}},
+        {.frame = 4, .time_ns = std::nullopt, .event = klvk::TextInput{.codepoint = 0x1F642}}};
     original.captures = {{.frame = 5, .time_ns = std::nullopt, .path = "captures/a.ppm", .include_ui = false}};
     // A dismissed dialog is a recorded answer too, so both shapes go through.
     original.dialogs = {{.frame = 3, .answer = "presets/chosen.json"}, {.frame = 9, .answer = std::nullopt}};
-    original.video = klvk::DiagnosticVideoConfig{
+    original.video = klvk::VideoConfig{
         .path = "captures/a.mp4",
-        .encoding = klvk::DiagnosticVideoEncoding::H264,
-        .encoding_device = klvk::DiagnosticVideoEncodingDevice::Cpu,
+        .encoding = klvk::VideoEncoding::H264,
+        .encoding_device = klvk::VideoEncodingDevice::Cpu,
         .compression_level = 7,
         .include_ui = false,
         .log_ffmpeg = false};
-    original.checkpoints = klvk::DiagnosticCheckpointConfig{
+    original.checkpoints = klvk::CheckpointConfig{
         .every_frames = 6,
         .include_ui = false,
         .expected = {{.frame = 6, .hash = 11'400'714'819'323'198'485ULL}, {.frame = 12, .hash = 1}}};
@@ -160,8 +161,14 @@ void TestConfigSerializationRoundTrip()
     original.application = nlohmann::json{{"seed", 7}};
 
     const std::filesystem::path path = root / "roundtrip.json";
-    Write(path, klvk::DiagnosticRunConfigToJson(original).dump(2));
-    const klvk::DiagnosticRunConfig parsed = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+    const auto document = klvk::RunConfigToJson(original);
+    Ensure(document.at("version") == 2 && document.at("size") == nlohmann::json::array({640, 480}), "wrong run schema");
+    Ensure(
+        document.at("video").at("codec") == "h264" && document.at("video").at("device") == "cpu" &&
+            document.at("video").at("compression") == 7,
+        "wrong video schema");
+    Write(path, document.dump(2));
+    const klvk::RunConfig parsed = klvk::LoadRunConfig(path, path.parent_path());
 
     Ensure(parsed.presentation == original.presentation, "presentation did not survive the round trip");
     Ensure(parsed.framebuffer_size == original.framebuffer_size, "framebuffer_size did not survive the round trip");
@@ -217,17 +224,17 @@ void TestConfigSerializationRoundTrip()
 
     // Trigger domains cannot be mixed within one configuration, so exercise the
     // time domain separately - an exact nanosecond must survive serialization too.
-    klvk::DiagnosticRunConfig timed;
+    klvk::RunConfig timed;
     timed.framebuffer_size = edt::Vec2<u32>{64, 48};
     timed.input = {
         {.frame = std::nullopt,
          .time_ns = 250'000'001,
-         .event = klvk::DiagnosticKeyInput{.key = klvk::Key::W, .action = klvk::InputAction::Press}}};
+         .event = klvk::KeyInput{.key = klvk::Key::W, .action = klvk::InputAction::Press}}};
     timed.exit.time_ns = 1'000'000'001;
 
     const std::filesystem::path timed_path = root / "timed.json";
-    Write(timed_path, klvk::DiagnosticRunConfigToJson(timed).dump(2));
-    const klvk::DiagnosticRunConfig parsed_timed = klvk::LoadDiagnosticRunConfig(timed_path, timed_path.parent_path());
+    Write(timed_path, klvk::RunConfigToJson(timed).dump(2));
+    const klvk::RunConfig parsed_timed = klvk::LoadRunConfig(timed_path, timed_path.parent_path());
     Ensure(parsed_timed.input.size() == 1, "timed input did not survive the round trip");
     Ensure(parsed_timed.input[0].time_ns == 250'000'001, "an exact input nanosecond did not survive");
     Ensure(parsed_timed.exit.time_ns == 1'000'000'001, "an exact exit nanosecond did not survive");
@@ -235,53 +242,162 @@ void TestConfigSerializationRoundTrip()
     std::filesystem::remove_all(root);
 }
 
-void TestCommandLineParsing()
+void TestCommandLineParsing(const std::filesystem::path& root)
 {
-    using klvk::ParseDiagnosticCommandLine;
-    const auto parse = [](std::initializer_list<std::string_view> arguments)
+    const auto parse = [&](std::initializer_list<std::string_view> arguments)
     {
-        const std::vector<std::string_view> storage(arguments);
-        return ParseDiagnosticCommandLine(storage);
+        return klvk::ParseRunArguments(std::span{arguments.begin(), arguments.size()}, root);
     };
+    const auto reject = [&](std::initializer_list<std::string_view> arguments)
+    {
+        EnsureThrows(
+            [&] { (void)parse(arguments); },
+            fmt::format("accepted invalid arguments: {}", fmt::join(arguments.begin(), arguments.end(), " ")));
+    };
+    const auto plain = parse({"--size", "128"});
+    Ensure(
+        !plain.config && !plain.input_record_path && !plain.write_checkpoints_path && plain.help.empty(),
+        "application-only arguments started a configured run");
+    Ensure(plain.application_arguments == std::vector<std::string_view>{"--size", "128"}, "application arguments lost");
 
-    const auto separated = parse({"--klvk-diagnostics", "a.json", "--klvk-record-input", "b.json"});
-    Ensure(separated.config_path == std::filesystem::path("a.json"), "separated config path was not parsed");
-    Ensure(separated.input_record_path == std::filesystem::path("b.json"), "separated record path was not parsed");
+    const auto help = parse({"--klvk", "help"});
+    Ensure(!help.config && help.help.contains("record") && help.help.contains("replay"), "missing command list");
+    Ensure(parse({"--klvk", "help", "record"}).help.contains("--config"), "missing recording help");
+    Ensure(parse({"--klvk", "replay", "--help"}).help.contains("--video"), "missing replay help");
 
-    const auto joined = parse({"--klvk-record-input=b.json", "--klvk-diagnostics=a.json"});
-    Ensure(joined.config_path == std::filesystem::path("a.json"), "joined config path was not parsed");
-    Ensure(joined.input_record_path == std::filesystem::path("b.json"), "joined record path was not parsed");
+    const auto live = parse({"--size", "128", "--klvk", "record", "session.json"});
+    Ensure(live.application_arguments == plain.application_arguments, "application options crossed the namespace");
+    Ensure(live.input_record_path == root / "session.json", "recording path was not executable-relative");
+    Ensure(
+        live.config && live.config->presentation == klvk::Presentation::Visible && !live.config->HasExitCondition() &&
+            !live.config->clock.fixed_step_ns && live.config->show_diagnostic_window,
+        "interactive recording did not preserve live defaults");
 
-    // Recording without replaying is the ordinary case: an interactive session.
-    const auto record_only = parse({"--seed", "7", "--klvk-record-input", "b.json"});
-    Ensure(!record_only.config_path.has_value(), "a config path appeared without the option");
-    Ensure(record_only.input_record_path == std::filesystem::path("b.json"), "record path was not parsed alone");
+    Write(root / "base.json", R"({"version":2,"size":[64,48],"application":{"seed":7}})");
+    const auto fixed = parse({"--klvk", "record", "session.json", "--config", "base.json", "--fps", "60"});
+    Ensure(
+        fixed.config && fixed.config->clock.fixed_step_ns == 16'666'667 && !fixed.config->HasExitCondition() &&
+            fixed.config->framebuffer_size == edt::Vec2<u32>{64, 48} && fixed.config->application.at("seed") == 7,
+        "fixed recording lost configuration or manual termination");
 
-    const auto none = parse({"--seed", "7"});
-    Ensure(!none.config_path.has_value() && !none.input_record_path.has_value(), "application arguments were consumed");
+    Write(root / "session.json", R"({
+        "version":2, "presentation":"offscreen", "size":[64,48],
+        "clock":{"mode":"fixed","fps":50}, "exit":{"frame":3},
+        "captures":[{"frame":1,"path":"first.ppm"}], "application":{"seed":7}
+    })");
+    const auto watch = parse({"--klvk", "replay", "session.json"});
+    Ensure(
+        watch.replay && watch.config && watch.config->presentation == klvk::Presentation::Visible &&
+            watch.config->clock.fixed_step_ns == 20'000'000 && watch.config->exit.frame == 3,
+        "watching a recording changed its timing or hid the window");
+    const auto export_video = parse(
+        {"--klvk",
+         "replay",
+         "session.json",
+         "--video",
+         "movie.mp4",
+         "--codec",
+         "h264",
+         "--device",
+         "gpu",
+         "--compression",
+         "8",
+         "--video-ui",
+         "off"});
+    Ensure(
+        export_video.config && export_video.config->presentation == klvk::Presentation::Offscreen &&
+            export_video.config->video.has_value(),
+        "video export did not select offscreen presentation");
+    const auto& video = *export_video.config->video;
+    Ensure(
+        video.path == root / "movie.mp4" && video.encoding == klvk::VideoEncoding::H264 &&
+            video.encoding_device == klvk::VideoEncodingDevice::Gpu && video.compression_level == 8 &&
+            !video.include_ui,
+        "video options were lost");
 
-    // The presentation override lets one recording replay offscreen in CI and in
-    // a window while debugging, without editing the file.
-    const auto visible = parse({"--klvk-diagnostics", "a.json", "--klvk-presentation", "visible"});
-    Ensure(visible.presentation == klvk::DiagnosticPresentation::Visible, "presentation override was not parsed");
-    const auto offscreen = parse({"--klvk-presentation=offscreen"});
-    Ensure(offscreen.presentation == klvk::DiagnosticPresentation::Offscreen, "joined presentation was not parsed");
-    Ensure(!none.presentation.has_value(), "a presentation appeared without the option");
-    EnsureThrows([&] { (void)parse({"--klvk-presentation", "windowed"}); }, "an unknown presentation was accepted");
-    EnsureThrows(
-        [&] { (void)parse({"--klvk-presentation", "visible", "--klvk-presentation", "hidden"}); },
-        "a repeated presentation was accepted");
+    const auto run = parse(
+        {"--klvk",
+         "run",
+         "session.json",
+         "--size",
+         "80x60",
+         "--fps",
+         "25",
+         "--frames",
+         "5",
+         "--presentation",
+         "hidden",
+         "--capture-frame",
+         "4",
+         "--capture",
+         "added.ppm",
+         "--write-checkpoints",
+         "checked.json",
+         "--checkpoint-every",
+         "2"});
+    const auto& config = run.config.value();
+    Ensure(
+        !run.replay && config.presentation == klvk::Presentation::Hidden && config.exit.frame == 5 &&
+            config.framebuffer_size == edt::Vec2<u32>{80, 60} && config.clock.fixed_step_ns == 40'000'000 &&
+            config.application.at("seed") == 7,
+        "explicit overrides lost precedence or application data");
+    Ensure(
+        config.captures.size() == 2 && config.captures[0].path == root / "first.ppm" &&
+            config.captures[1].path == root / "added.ppm" && config.captures[1].frame == 4,
+        "command line capture replaced a configured capture");
+    Ensure(
+        config.checkpoints && config.checkpoints->every_frames == 2 &&
+            run.write_checkpoints_path == root / "checked.json",
+        "checkpoint outputs were not resolved");
+    const auto timed = parse({"--klvk", "run", "base.json", "--seconds", "0.25"});
+    Ensure(timed.config && timed.config->exit.time_ns == 250'000'000, "seconds were not converted to nanoseconds");
+    const auto first = parse({"--klvk", "run", "base.json", "--frames", "1", "--capture", "first.ppm"});
+    Ensure(
+        first.config && first.config->captures.size() == 1 && first.config->captures.front().frame == 1,
+        "a screenshot did not default to the first frame");
 
-    const auto bless = parse({"--klvk-diagnostics", "a.json", "--klvk-write-checkpoints", "b.json"});
-    Ensure(bless.write_checkpoints_path == std::filesystem::path("b.json"), "checkpoint output was not parsed");
-    Ensure(!none.write_checkpoints_path.has_value(), "a checkpoint output appeared without the option");
-
-    EnsureThrows([&] { (void)parse({"--klvk-unknown", "x"}); }, "an unknown klvk option was accepted");
-    EnsureThrows([&] { (void)parse({"--klvk-record-input"}); }, "a missing option value was accepted");
-    EnsureThrows([&] { (void)parse({"--klvk-record-input="}); }, "an empty option value was accepted");
-    EnsureThrows(
-        [&] { (void)parse({"--klvk-record-input", "a", "--klvk-record-input", "b"}); },
-        "a repeated option was accepted");
+    Write(root / "measured.json", R"({
+        "version":2,"size":[64,48],"clock":{"mode":"recorded","frame_durations_ns":[5000000]},"exit":{"frame":1}
+    })");
+    reject({"--klvk", "replay", "measured.json", "--video", "measured.mp4"});
+    reject({"--klvk", "replay", "measured.json", "--fps", "60", "--video", "measured.mp4"});
+    reject({"--klvk-diagnostics", "base.json"});
+    reject({"--klvk-record-input=test.json"});
+    reject({"--klvk"});
+    reject({"--klvk", "unknown"});
+    reject({"--klvk", "help", "unknown"});
+    reject({"--klvk", "record"});
+    reject({"--klvk", "record", "test.json", "--presentation", "hidden"});
+    reject({"--klvk", "replay"});
+    reject({"--klvk", "replay", "session.json", "--size", "12x18"});
+    reject({"--klvk", "replay", "session.json", "--fps", "25"});
+    reject({"--klvk", "replay", "session.json", "--frames", "2"});
+    reject({"--klvk", "run", "--klvk", "run"});
+    reject({"--klvk", "run", "--seed", "7"});
+    reject({"--klvk", "run", "--size"});
+    reject({"--klvk", "run", "--size", "1x2x3"});
+    reject({"--klvk", "run", "--size", "0x8"});
+    reject({"--klvk", "run", "--presentation", "hidden"});
+    reject({"--klvk", "run", "--presentation", "offscreen", "--size", "4x4"});
+    reject({"--klvk", "run", "--presentation", "windowed"});
+    reject({"--klvk", "run", "--frames", "2", "--frames", "3"});
+    reject({"--klvk", "run", "--frames", "2", "--seconds", "1"});
+    reject({"--klvk", "run", "--frames", "18446744073709551616"});
+    reject({"--klvk", "run", "--frames", "-1"});
+    reject({"--klvk", "run", "--fps", "0"});
+    reject({"--klvk", "run", "session.json", "--fps", "0.1", "--video", "slow.mp4"});
+    reject({"--klvk", "run", "--fps", "60hz"});
+    reject({"--klvk", "run", "--seconds", "nan"});
+    reject({"--klvk", "run", "--codec", "mpeg4"});
+    reject({"--klvk", "run", "base.json", "--frames", "2", "--video", "test.mp4"});
+    reject({"--klvk", "run", "session.json", "--video", "test.mp4", "--video-ui", "maybe"});
+    reject({"--klvk", "run", "session.json", "--video", "test.mp4", "--compression", "11"});
+    reject({"--klvk", "run", "session.json", "--video", "test.mp4", "--size", "65x48"});
+    reject({"--klvk", "run", "session.json", "--capture-frame", "1"});
+    reject({"--klvk", "run", "session.json", "--capture", "late.ppm", "--capture-frame", "4"});
+    reject({"--klvk", "run", "session.json", "--seconds", "1"});
+    reject({"--klvk", "run", "base.json", "--seconds", "1", "--checkpoint-every", "1"});
+    reject({"--klvk", "run", "session.json", "--write-checkpoints", "hashes.json"});
 }
 
 void TestVisibleReplayWithoutExit()
@@ -289,17 +405,17 @@ void TestVisibleReplayWithoutExit()
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() / ("klvk_live_replay_" + std::to_string(nonce) + ".json");
     nlohmann::json document = {
-        {"version", 1},
+        {"version", 2},
         {"presentation", "visible"},
         {"clock", {{"mode", "recorded"}, {"frame_durations_ns", {10, 20}}}}};
     const auto load = [&](const nlohmann::json& value)
     {
         Write(path, value.dump());
-        return klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+        return klvk::LoadRunConfig(path, path.parent_path());
     };
     auto config = load(document);
     Ensure(config.ResumesLiveAfterReplay(), "visible replay without exit did not enable live continuation");
-    const auto round_trip = klvk::DiagnosticRunConfigToJson(config);
+    const auto round_trip = klvk::RunConfigToJson(config);
     Ensure(!round_trip.contains("exit"), "serialization invented an exit condition");
     Ensure(load(round_trip).ResumesLiveAfterReplay(), "live continuation did not round-trip");
     for (const auto& exit : std::vector<nlohmann::json>{{{"frame", 5}}, {{"time_ns", 60}}})
@@ -309,20 +425,24 @@ void TestVisibleReplayWithoutExit()
         Ensure(!load(with_exit).ResumesLiveAfterReplay(), "recording end overrode an explicit exit condition");
     }
     auto after_capture = document;
-    after_capture["framebuffer_size"] = {64, 48};
+    after_capture["size"] = {64, 48};
     after_capture["captures"] = {{{"frame", 5}, {"path", "end.ppm"}}};
     after_capture["exit"] = {{"after_last_capture", true}};
     Ensure(!load(after_capture).ResumesLiveAfterReplay(), "recording end overrode capture-based exit");
+    const auto override_presentation = [&](std::string_view presentation)
+    {
+        const std::array<std::string_view, 5> arguments{"--klvk", "run", path.native(), "--presentation", presentation};
+        return klvk::ParseRunArguments(arguments, path.parent_path()).config.value();
+    };
     Write(path, document.dump());
     EnsureThrows(
-        [&] { (void)klvk::LoadDiagnosticRunConfig(path, path.parent_path(), klvk::DiagnosticPresentation::Hidden); },
+        [&] { (void)override_presentation("hidden"); },
         "a headless presentation override bypassed the required exit");
     auto offscreen = document;
     offscreen["presentation"] = "offscreen";
     Write(path, offscreen.dump());
     Ensure(
-        klvk::LoadDiagnosticRunConfig(path, path.parent_path(), klvk::DiagnosticPresentation::Visible)
-            .ResumesLiveAfterReplay(),
+        override_presentation("visible").ResumesLiveAfterReplay(),
         "visible presentation override was validated after the original presentation");
     auto invalid = document;
     invalid["exit"] = nlohmann::json::object();
@@ -331,19 +451,19 @@ void TestVisibleReplayWithoutExit()
     fixed["clock"] = {{"mode", "fixed"}, {"step_ns", 16'666'667}};
     const auto fixed_config = load(fixed);
     Ensure(!fixed_config.HasExitCondition() && !fixed_config.ResumesLiveAfterReplay(), "unexpected fixed-clock exit");
-    Ensure(load(klvk::DiagnosticRunConfigToJson(fixed_config)).clock.fixed_step_ns == 16'666'667, "fixed step lost");
+    Ensure(load(klvk::RunConfigToJson(fixed_config)).clock.fixed_step_ns == 16'666'667, "fixed step lost");
     for (const auto* presentation : {"hidden", "offscreen"})
     {
         invalid = document;
         invalid["presentation"] = presentation;
-        invalid["framebuffer_size"] = {64, 48};
+        invalid["size"] = {64, 48};
         EnsureThrows([&] { (void)load(invalid); }, "headless replay without exit was accepted");
         invalid["clock"] = fixed["clock"];
         EnsureThrows([&] { (void)load(invalid); }, "headless fixed clock without exit was accepted");
     }
     invalid = document;
     invalid.erase("clock");
-    EnsureThrows([&] { (void)load(invalid); }, "visible run without a clock or exit was accepted");
+    Ensure(!load(invalid).HasExitCondition(), "a visible live session gained an exit condition");
     for (const auto& trigger : std::vector<nlohmann::json>{{{"frame", 3}}, {{"time_ns", 31}}})
     {
         invalid = document;
@@ -362,21 +482,21 @@ void Run()
 {
     TestVisibleReplayWithoutExit();
     TestConfigSerializationRoundTrip();
-    TestCommandLineParsing();
     TestExactNanosecondTimes();
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("klvk_diagnostic_config_test_" + std::to_string(nonce));
     std::filesystem::create_directories(root);
+    TestCommandLineParsing(root);
     const std::filesystem::path valid_path = root / "valid.json";
     Write(
         valid_path,
         R"({
-            "version": 1,
+            "version": 2,
             "presentation": "hidden",
-            "framebuffer_size": [320, 240],
+            "size": [320, 240],
             "initial_cursor_position": [100, 40],
-            "clock": {"mode": "fixed", "step_seconds": 0.0166666667},
+            "clock": {"mode": "fixed", "fps": 60},
             "input": [
                 {"frame": 1, "type": "mouse_move", "position": [123.5, 45.25]},
                 {"frame": 2, "type": "mouse_button", "button": "left", "action": "press"},
@@ -393,28 +513,28 @@ void Run()
             "exit": {"after_last_capture": true},
             "application": {"seed": 7}
         })");
-    const klvk::DiagnosticRunConfig config = klvk::LoadDiagnosticRunConfig(valid_path, valid_path.parent_path());
-    Ensure(config.presentation == klvk::DiagnosticPresentation::Hidden, "presentation was not parsed");
+    const klvk::RunConfig config = klvk::LoadRunConfig(valid_path, valid_path.parent_path());
+    Ensure(config.presentation == klvk::Presentation::Hidden, "presentation was not parsed");
     Ensure(config.framebuffer_size == edt::Vec2<u32>{320, 240}, "framebuffer size was not parsed");
     Ensure(config.clock.fixed_step_ns.has_value(), "fixed clock was not parsed");
     Ensure(config.input.size() == 6, "input events were not parsed");
-    const auto& mouse_move = std::get<klvk::DiagnosticMouseMoveInput>(config.input[0].event);
+    const auto& mouse_move = std::get<klvk::MouseMoveInput>(config.input[0].event);
     Ensure(mouse_move.position == edt::Vec2f{123.5f, 45.25f}, "mouse position was not parsed");
-    const auto& mouse_press = std::get<klvk::DiagnosticMouseButtonInput>(config.input[1].event);
+    const auto& mouse_press = std::get<klvk::MouseButtonInput>(config.input[1].event);
     Ensure(
         mouse_press.button == klvk::MouseButton::Left && mouse_press.action == klvk::InputAction::Press,
         "mouse button press was not parsed");
-    const auto& mouse_release = std::get<klvk::DiagnosticMouseButtonInput>(config.input[2].event);
+    const auto& mouse_release = std::get<klvk::MouseButtonInput>(config.input[2].event);
     Ensure(
         mouse_release.button == klvk::MouseButton::Button5 && mouse_release.action == klvk::InputAction::Release,
         "mouse button release was not parsed");
-    const auto& mouse_scroll = std::get<klvk::DiagnosticMouseScrollInput>(config.input[3].event);
+    const auto& mouse_scroll = std::get<klvk::MouseScrollInput>(config.input[3].event);
     Ensure(mouse_scroll.offset == edt::Vec2f{-1.5f, 2.f}, "mouse scroll was not parsed");
-    const auto& ctrl_press = std::get<klvk::DiagnosticKeyInput>(config.input[4].event);
+    const auto& ctrl_press = std::get<klvk::KeyInput>(config.input[4].event);
     Ensure(
         ctrl_press.key == klvk::Key::LeftCtrl && ctrl_press.action == klvk::InputAction::Press,
         "modifier key press was not parsed");
-    const auto& key_release = std::get<klvk::DiagnosticKeyInput>(config.input[5].event);
+    const auto& key_release = std::get<klvk::KeyInput>(config.input[5].event);
     Ensure(
         key_release.key == klvk::Key::W && key_release.action == klvk::InputAction::Release,
         "key release was not parsed");
@@ -429,29 +549,26 @@ void Run()
     Write(
         offscreen_path,
         R"({
-            "version": 1,
+            "version": 2,
             "presentation": "offscreen",
-            "framebuffer_size": [64, 48],
-            "clock": {"mode": "fixed", "step_seconds": 0.02},
+            "size": [64, 48],
+            "clock": {"mode": "fixed", "fps": 50},
             "video": {
                 "path": "captures/run.mp4",
-                "encoding": "mpeg4",
-                "encoding_device": "cpu",
-                "compression_level": 7,
+                "codec": "mpeg4",
+                "device": "cpu",
+                "compression": 7,
                 "include_ui": false,
                 "log_ffmpeg": true
             },
             "exit": {"frame": 1}
         })");
-    const klvk::DiagnosticRunConfig offscreen =
-        klvk::LoadDiagnosticRunConfig(offscreen_path, offscreen_path.parent_path());
-    Ensure(offscreen.presentation == klvk::DiagnosticPresentation::Offscreen, "offscreen presentation was not parsed");
+    const klvk::RunConfig offscreen = klvk::LoadRunConfig(offscreen_path, offscreen_path.parent_path());
+    Ensure(offscreen.presentation == klvk::Presentation::Offscreen, "offscreen presentation was not parsed");
     Ensure(offscreen.video.has_value(), "video capture was not parsed");
     Ensure(offscreen.video->path == root / "captures/run.mp4", "video path was not resolved");
-    Ensure(offscreen.video->encoding == klvk::DiagnosticVideoEncoding::Mpeg4, "video encoding was not parsed");
-    Ensure(
-        offscreen.video->encoding_device == klvk::DiagnosticVideoEncodingDevice::Cpu,
-        "video encoding device was not parsed");
+    Ensure(offscreen.video->encoding == klvk::VideoEncoding::Mpeg4, "video encoding was not parsed");
+    Ensure(offscreen.video->encoding_device == klvk::VideoEncodingDevice::Cpu, "video encoding device was not parsed");
     Ensure(offscreen.video->compression_level == 7, "video compression level was not parsed");
     Ensure(!offscreen.video->include_ui, "video include_ui was not parsed");
     Ensure(offscreen.video->log_ffmpeg, "video log_ffmpeg was not parsed");
@@ -459,52 +576,35 @@ void Run()
     const std::filesystem::path gpu_video_path = root / "gpu_video.json";
     Write(
         gpu_video_path,
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"gpu.mp4","encoding":"h264","encoding_device":"gpu"},"exit":{"frame":1}})");
-    const klvk::DiagnosticRunConfig gpu_video =
-        klvk::LoadDiagnosticRunConfig(gpu_video_path, gpu_video_path.parent_path());
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"gpu.mp4","codec":"h264","device":"gpu"},"exit":{"frame":1}})");
+    const klvk::RunConfig gpu_video = klvk::LoadRunConfig(gpu_video_path, gpu_video_path.parent_path());
     Ensure(
-        gpu_video.video.has_value() && gpu_video.video->encoding == klvk::DiagnosticVideoEncoding::H264,
+        gpu_video.video.has_value() && gpu_video.video->encoding == klvk::VideoEncoding::H264,
         "H.264 video encoding was not parsed");
     Ensure(
-        gpu_video.video->encoding_device == klvk::DiagnosticVideoEncodingDevice::Gpu,
+        gpu_video.video->encoding_device == klvk::VideoEncodingDevice::Gpu,
         "GPU video encoding device was not parsed");
 
     const std::filesystem::path default_video_path = root / "default_video.json";
     Write(
         default_video_path,
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"default.mp4"},"exit":{"frame":1}})");
-    const klvk::DiagnosticRunConfig default_video =
-        klvk::LoadDiagnosticRunConfig(default_video_path, default_video_path.parent_path());
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"default.mp4"},"exit":{"frame":1}})");
+    const klvk::RunConfig default_video = klvk::LoadRunConfig(default_video_path, default_video_path.parent_path());
     Ensure(
         default_video.video.has_value() && default_video.video->log_ffmpeg,
         "video logging is not enabled by default");
+    Ensure(default_video.video->encoding == klvk::VideoEncoding::Av1, "AV1 is not the default video encoding");
     Ensure(
-        default_video.video->encoding == klvk::DiagnosticVideoEncoding::Av1,
-        "AV1 is not the default video encoding");
-    Ensure(
-        default_video.video->encoding_device == klvk::DiagnosticVideoEncodingDevice::Cpu,
+        default_video.video->encoding_device == klvk::VideoEncodingDevice::Cpu,
         "CPU is not the default video encoding device");
     Ensure(default_video.video->compression_level == 3, "the default video compression level is not 3");
 
     const std::filesystem::path quiet_video_path = root / "quiet_video.json";
     Write(
         quiet_video_path,
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"quiet.mp4","log_ffmpeg":false},"exit":{"frame":1}})");
-    const klvk::DiagnosticRunConfig quiet_video =
-        klvk::LoadDiagnosticRunConfig(quiet_video_path, quiet_video_path.parent_path());
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"quiet.mp4","log_ffmpeg":false},"exit":{"frame":1}})");
+    const klvk::RunConfig quiet_video = klvk::LoadRunConfig(quiet_video_path, quiet_video_path.parent_path());
     Ensure(quiet_video.video.has_value() && !quiet_video.video->log_ffmpeg, "video logging could not be disabled");
-
-    const std::array arguments{
-        std::string_view{"--application-option"},
-        std::string_view{"value"},
-        std::string_view{"--klvk-diagnostics"},
-        std::string_view{valid_path.native()}};
-    Ensure(
-        klvk::LoadDiagnosticRunConfigFromArguments(arguments, root).has_value(),
-        "diagnostic command-line option was not found");
-    Ensure(
-        !klvk::LoadDiagnosticRunConfigFromArguments(std::span{arguments}.first(2), root).has_value(),
-        "application arguments were incorrectly treated as diagnostic arguments");
 
     for (std::string_view event :
          {R"({"type":"mouse_move","position":[1,2]})",
@@ -513,12 +613,12 @@ void Run()
     {
         auto input = nlohmann::json::parse(event);
         input["frame"] = 1;
-        nlohmann::json document = {{"version", 1}, {"input", {input}}, {"exit", {{"frame", 1}}}};
+        nlohmann::json document = {{"version", 2}, {"input", {input}}, {"exit", {{"frame", 1}}}};
         Write(valid_path, document.dump());
         bool rejected = false;
         try
         {
-            (void)klvk::LoadDiagnosticRunConfig(valid_path, root);
+            (void)klvk::LoadRunConfig(valid_path, root);
         }
         catch (const std::exception& error)
         {
@@ -528,68 +628,74 @@ void Run()
         document["initial_cursor_position"] = {0, 0};
         Write(valid_path, document.dump());
         Ensure(
-            klvk::LoadDiagnosticRunConfig(valid_path, root).input.size() == 1,
+            klvk::LoadRunConfig(valid_path, root).input.size() == 1,
             "mouse replay with an initial cursor position was not accepted");
     }
 
     const std::array invalid_documents{
-        R"({"version":1,"framebuffer_size":[1,1],"captures":[{"frame":1,"time_seconds":0,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"captures":[{"frame":1,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"framebuffer_size":[1,1],"captures":[{"frame":1,"path":"a.ppm"},{"frame":2,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"unknown":true,"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","exit":{"frame":1}})",
-        R"({"version":1,"presentation":"invalid","exit":{"frame":1}})",
-        R"({"version":1,"version":1,"exit":{"frame":1}})",
+        R"({"version":1,"exit":{"frame":1}})",
+        R"({"version":2,"framebuffer_size":[64,48],"exit":{"frame":1}})",
+        R"({"version":2,"clock":{"mode":"fixed","step_seconds":0.02},"exit":{"frame":1}})",
+        R"({"version":2,"size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","encoding":"mpeg4"},"exit":{"frame":1}})",
+        R"({"version":2,"size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","encoding_device":"cpu"},"exit":{"frame":1}})",
+        R"({"version":2,"size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","compression_level":3},"exit":{"frame":1}})",
+        R"({"version":2,"size":[1,1],"captures":[{"frame":1,"time_seconds":0,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"captures":[{"frame":1,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"size":[1,1],"captures":[{"frame":1,"path":"a.ppm"},{"frame":2,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"unknown":true,"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","exit":{"frame":1}})",
+        R"({"version":2,"presentation":"invalid","exit":{"frame":1}})",
+        R"({"version":2,"version":2,"exit":{"frame":1}})",
         R"({"version":18446744073709551615,"exit":{"frame":1}})",
-        R"({"version":1,"clock":{"mode":"fixed","step_seconds":1e-300},"exit":{"frame":1}})",
-        R"({"version":1,"clock":{"mode":"fixed","step_seconds":1e300},"exit":{"frame":1}})",
-        R"({"version":1,"framebuffer_size":[2147483647,2147483647],"captures":[{"frame":1,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"framebuffer_size":[1,1],"captures":[{"frame":0,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
-        R"({"version":1,"input":{},"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"time_seconds":0,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"unknown"}],"exit":{"frame":1}})",
-        R"({"version":1,"initial_cursor_position":[1],"exit":{"frame":1}})",
-        R"({"version":1,"initial_cursor_position":[1,"x"],"exit":{"frame":1}})",
-        R"({"version":1,"initial_cursor_position":[1,2,3],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":-1}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":55296}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":57343}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":1114112}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":4294967296}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":2.5}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"text","codepoint":"a"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"key","key":"unknown","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"key","key":"w","action":"repeat"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"mouse_button","button":"button6","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"mouse_move","position":[1]}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"mouse_scroll","offset":[0,1e300]}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":1,"type":"mouse_move","position":[1,2],"extra":true}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"frame":2,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"input":[{"time_seconds":0,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"hidden","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"video":{"path":"a.mp4"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[63,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mkv"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","extra":true},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","encoding":"vp9"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","encoding":1},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","encoding_device":"tpu"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","encoding_device":1},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","encoding":"mpeg4","encoding_device":"gpu"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","compression_level":-1},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","compression_level":11},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","compression_level":"3"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","include_ui":"yes"},"exit":{"frame":1}})",
-        R"({"version":1,"presentation":"offscreen","framebuffer_size":[64,48],"clock":{"mode":"fixed","step_seconds":0.02},"video":{"path":"a.mp4","log_ffmpeg":"yes"},"exit":{"frame":1}})",
-        R"({"version":1,"exit":{}})"};
+        R"({"version":2,"clock":{"mode":"fixed","fps":1e-300},"exit":{"frame":1}})",
+        R"({"version":2,"clock":{"mode":"fixed","fps":1e300},"exit":{"frame":1}})",
+        R"({"version":2,"size":[2147483647,2147483647],"captures":[{"frame":1,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"size":[1,1],"captures":[{"frame":0,"path":"a.ppm"}],"exit":{"after_last_capture":true}})",
+        R"({"version":2,"input":{},"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"time_seconds":0,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"unknown"}],"exit":{"frame":1}})",
+        R"({"version":2,"initial_cursor_position":[1],"exit":{"frame":1}})",
+        R"({"version":2,"initial_cursor_position":[1,"x"],"exit":{"frame":1}})",
+        R"({"version":2,"initial_cursor_position":[1,2,3],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":-1}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":55296}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":57343}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":1114112}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":4294967296}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":2.5}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"text","codepoint":"a"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"key","key":"unknown","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"key","key":"w","action":"repeat"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"mouse_button","button":"button6","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"mouse_move","position":[1]}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"mouse_scroll","offset":[0,1e300]}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":1,"type":"mouse_move","position":[1,2],"extra":true}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"frame":2,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"input":[{"time_seconds":0,"type":"key","key":"w","action":"press"}],"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"hidden","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"video":{"path":"a.mp4"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[63,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mkv"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","extra":true},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","codec":"vp9"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","codec":1},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","device":"tpu"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","device":1},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","codec":"mpeg4","device":"gpu"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","compression":-1},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","compression":11},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","compression":"3"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","include_ui":"yes"},"exit":{"frame":1}})",
+        R"({"version":2,"presentation":"offscreen","size":[64,48],"clock":{"mode":"fixed","fps":50},"video":{"path":"a.mp4","log_ffmpeg":"yes"},"exit":{"frame":1}})",
+        R"({"version":2,"exit":{}})"};
     for (size_t index = 0; index != invalid_documents.size(); ++index)
     {
         const std::filesystem::path path = root / ("invalid_" + std::to_string(index) + ".json");
         Write(path, invalid_documents[index]);
         EnsureThrows(
-            [&] { (void)klvk::LoadDiagnosticRunConfig(path, path.parent_path()); },
-            "invalid document was accepted");
+            [&] { (void)klvk::LoadRunConfig(path, path.parent_path()); },
+            fmt::format("invalid document was accepted: {}", invalid_documents[index]));
     }
     std::filesystem::remove_all(root);
 }

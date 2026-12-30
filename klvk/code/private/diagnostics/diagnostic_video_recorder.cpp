@@ -8,7 +8,7 @@
 namespace klvk
 {
 
-DiagnosticVideoRecorder::DiagnosticVideoRecorder(const DiagnosticRunConfig& config)
+DiagnosticVideoRecorder::DiagnosticVideoRecorder(const RunConfig& config)
 {
     if (!config.video.has_value()) return;
 

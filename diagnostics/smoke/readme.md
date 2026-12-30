@@ -69,6 +69,11 @@ python3 diagnostics/smoke/smoke_test.py \
 Copying the complete directory is important because config paths are relative to `suite.json`. A shared snapshot keeps
 the manifest fingerprints identical without weakening stale- or mismatched-suite detection.
 
-The committed diagnostic configs use a fixed clock, a 320×240 framebuffer, offscreen presentation, and captures without
-ImGui. `falling_sand_input.json` additionally exercises scheduled mouse movement, clicking, scrolling, and keyboard
-press/release events.
+The runner invokes `yae run TARGET -- --klvk run FILE` with an absolute path to each generated
+[version 2 configuration](../../documentation/diagnostics.md#version-2-json). The suite and capture manifests
+have independent format versions. All cases use offscreen presentation and a fixed 16,666,667 ns step.
+Most capture 320×240 images without ImGui. The text case captures the UI at 640×480, and the falling sand
+case exercises mouse movement, clicking, scrolling, and key presses and releases.
+
+To check the runner and manifest validation without building or rendering, run
+`python3 -B diagnostics/smoke/test_smoke_test.py`.

@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import smoke_test
 
@@ -82,6 +83,44 @@ class SmokeTestTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(json.loads(source.read_text(encoding="utf-8"))["captures"][0]["path"], "early.ppm")
+
+    def test_capture_uses_run_verb_and_validates_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "yae_project.json").write_text("{}", encoding="utf-8")
+            source = smoke_test.SUITE_DIRECTORY / "configs" / "rendering.json"
+            case = {"name": "example", "target": "target", "config": str(source)}
+            suite = root / "suite.json"
+            suite.write_text(json.dumps({"version": 1, "cases": [case]}), encoding="utf-8")
+            output = root / "capture"
+            args = smoke_test.make_parser().parse_args(
+                ["--suite", str(suite), "capture", "--project-dir", str(root), "--output", str(output)]
+            )
+
+            def render(command: list[str], *, cwd: Path, check: bool) -> None:
+                self.assertEqual(command[:-1], ["yae", "run", "target", "--", "--klvk", "run"])
+                self.assertEqual(cwd, root)
+                self.assertTrue(check)
+                config = Path(command[-1])
+                self.assertTrue(config.is_absolute())
+                run = smoke_test.load_json(config)
+                self.assertEqual(run["version"], 2)
+                self.assertEqual(run["presentation"], "offscreen")
+                for capture in run["captures"]:
+                    Path(capture["path"]).touch()
+
+            with patch.object(smoke_test, "git_output", return_value=""), patch.object(
+                smoke_test.subprocess, "run", side_effect=render
+            ):
+                smoke_test.capture(args)
+
+            smoke_test.validate_capture_manifest(output, [case], suite)
+            manifest = output / "manifest.json"
+            original = smoke_test.load_json(manifest)
+            for change in ({"cases": []}, {"suite_fingerprint": "stale"}):
+                manifest.write_text(json.dumps(original | change), encoding="utf-8")
+                with self.assertRaises(smoke_test.SmokeTestError):
+                    smoke_test.validate_capture_manifest(output, [case], suite)
 
     def test_suite_fingerprint_tracks_semantic_config_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

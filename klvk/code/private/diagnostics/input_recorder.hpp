@@ -8,12 +8,12 @@
 #include <vector>
 
 #include "edt/math/matrix.hpp"
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
 #include "klvk/events/event_listener_interface.hpp"
 #include "klvk/events/event_manager.hpp"
 #include "klvk/events/keyboard_events.hpp"
 #include "klvk/events/mouse_events.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/run_config.hpp"
 
 namespace klvk
 {
@@ -67,16 +67,16 @@ private:
     void OnKey(const events::OnKey& event);
     void OnTextInput(const events::OnTextInput& event);
 
-    void Append(DiagnosticInputEvent event);
+    void Append(InputEvent event);
 
     std::filesystem::path path_;
     events::EventManager& event_manager_;
     std::unique_ptr<events::IEventListener> event_listener_;
     events::EventSubscription event_subscription_;
-    std::vector<DiagnosticInputConfig> input_;
+    std::vector<InputConfig> input_;
     std::vector<u64> frame_durations_ns_;
     std::vector<float> imgui_frame_durations_seconds_;
-    std::vector<DiagnosticDialogConfig> dialogs_;
+    std::vector<DialogConfig> dialogs_;
     std::string initial_imgui_settings_;
     bool show_diagnostic_window_ = false;
     edt::Vec2f initial_cursor_position_;

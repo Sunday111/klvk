@@ -12,7 +12,7 @@ namespace klvk
 {
 
 DiagnosticReplayScheduler::DiagnosticReplayScheduler(
-    const DiagnosticRunConfig& config,
+    const RunConfig& config,
     events::EventManager& event_manager,
     InputCallback input_callback)
     : dialogs_(config.dialogs),
@@ -23,7 +23,7 @@ DiagnosticReplayScheduler::DiagnosticReplayScheduler(
     captures_.reserve(config.captures.size());
     queued_without_ui_.reserve(config.captures.size());
     queued_with_ui_.reserve(config.captures.size());
-    for (const DiagnosticCaptureConfig& capture : config.captures)
+    for (const CaptureConfig& capture : config.captures)
     {
         Capture scheduled{};
         scheduled.config = capture;
@@ -51,7 +51,7 @@ DiagnosticReplayScheduler::DiagnosticReplayScheduler(
     {
         ScheduleCapture(capture_index, config.exit.after_last_capture);
     }
-    for (const DiagnosticInputConfig& input : config.input) ScheduleInput(input);
+    for (const InputConfig& input : config.input) ScheduleInput(input);
     ScheduleQuit(config.exit);
 }
 
@@ -61,7 +61,7 @@ DiagnosticReplayScheduler::~DiagnosticReplayScheduler()
     input_timers_.Clear();
 }
 
-void DiagnosticReplayScheduler::ScheduleInput(const DiagnosticInputConfig& input)
+void DiagnosticReplayScheduler::ScheduleInput(const InputConfig& input)
 {
     const auto callback = [this, event = input.event](const TimerEvent&)
     {
@@ -90,7 +90,7 @@ void DiagnosticReplayScheduler::ScheduleCapture(size_t capture_index, bool quit_
             event_manager_.Emit(events::OnApplicationQuitRequested{});
         }
     };
-    const DiagnosticCaptureConfig& capture = captures_[capture_index].config;
+    const CaptureConfig& capture = captures_[capture_index].config;
     if (capture.frame.has_value())
     {
         [[maybe_unused]] const TimerHandle timer = timers_.ScheduleAtFrame(*capture.frame, callback);
@@ -102,7 +102,7 @@ void DiagnosticReplayScheduler::ScheduleCapture(size_t capture_index, bool quit_
     }
 }
 
-void DiagnosticReplayScheduler::ScheduleQuit(const DiagnosticExitConfig& exit)
+void DiagnosticReplayScheduler::ScheduleQuit(const ExitConfig& exit)
 {
     const auto callback = [this](const TimerEvent&)
     {

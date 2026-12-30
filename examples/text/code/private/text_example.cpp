@@ -98,8 +98,8 @@ class TextApp : public klvk::Application
                         .AlphaBlend()
                         .Build();
 
-        // A seed from the diagnostic config keeps a scripted run reproducible.
-        const nlohmann::json* config = GetDiagnosticApplicationConfig();
+        // A seed from the run config keeps a scripted run reproducible.
+        const nlohmann::json* config = GetRunApplicationConfig();
         const auto seed = config != nullptr ? config->value("seed", 7u) : 7u;
         random_ = std::mt19937{seed};
 

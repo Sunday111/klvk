@@ -39,9 +39,9 @@ void DiagnosticInputRecorder::BeginFrame(u64 frame) noexcept
     current_frame_ = frame;
 }
 
-void DiagnosticInputRecorder::Append(DiagnosticInputEvent event)
+void DiagnosticInputRecorder::Append(InputEvent event)
 {
-    input_.push_back(DiagnosticInputConfig{.frame = current_frame_, .time_ns = std::nullopt, .event = event});
+    input_.push_back(InputConfig{.frame = current_frame_, .time_ns = std::nullopt, .event = event});
 }
 
 void DiagnosticInputRecorder::OnMouseMove(const events::OnMouseMove& event)
@@ -50,39 +50,39 @@ void DiagnosticInputRecorder::OnMouseMove(const events::OnMouseMove& event)
     last_recorded_position_ = event.current;
 
     if (!input_.empty() && input_.back().frame == current_frame_ &&
-        std::holds_alternative<DiagnosticMouseMoveInput>(input_.back().event))
+        std::holds_alternative<MouseMoveInput>(input_.back().event))
     {
-        input_.back().event = DiagnosticMouseMoveInput{.position = event.current};
+        input_.back().event = MouseMoveInput{.position = event.current};
         return;
     }
-    Append(DiagnosticMouseMoveInput{.position = event.current});
+    Append(MouseMoveInput{.position = event.current});
 }
 
 void DiagnosticInputRecorder::OnMouseButton(const events::OnMouseButton& event)
 {
-    Append(DiagnosticMouseButtonInput{.button = event.button, .action = event.action});
+    Append(MouseButtonInput{.button = event.button, .action = event.action});
 }
 
 void DiagnosticInputRecorder::OnMouseScroll(const events::OnMouseScroll& event)
 {
-    Append(DiagnosticMouseScrollInput{.offset = event.value});
+    Append(MouseScrollInput{.offset = event.value});
 }
 
 void DiagnosticInputRecorder::OnKey(const events::OnKey& event)
 {
-    Append(DiagnosticKeyInput{.key = event.key, .action = event.action});
+    Append(KeyInput{.key = event.key, .action = event.action});
 }
 
 void DiagnosticInputRecorder::OnTextInput(const events::OnTextInput& event)
 {
-    Append(DiagnosticTextInput{.codepoint = event.codepoint});
+    Append(TextInput{.codepoint = event.codepoint});
 }
 
 void DiagnosticInputRecorder::RecordDialog(
     const std::optional<std::filesystem::path>& answer,
     const std::filesystem::path& executable_directory)
 {
-    DiagnosticDialogConfig recorded{.frame = current_frame_, .answer = std::nullopt};
+    DialogConfig recorded{.frame = current_frame_, .answer = std::nullopt};
 
     if (answer)
     {
@@ -111,9 +111,9 @@ void DiagnosticInputRecorder::Write(
     const nlohmann::json& application,
     const std::filesystem::path& executable_directory) const
 {
-    DiagnosticRunConfig config;
+    RunConfig config;
     // Offscreen needs no display server, so a recording replays in CI unchanged.
-    config.presentation = DiagnosticPresentation::Offscreen;
+    config.presentation = Presentation::Offscreen;
     config.framebuffer_size = framebuffer_size;
     config.initial_cursor_position = initial_cursor_position_;
     config.initial_imgui_settings = initial_imgui_settings_;
@@ -132,14 +132,14 @@ void DiagnosticInputRecorder::Write(
     // The floor keeps the last event's effect rendered even if the session ended
     // on the very frame it arrived.
     const u64 last_input_frame = input_.empty() ? 0 : *input_.back().frame;
-    config.exit.frame = std::max(current_frame_, last_input_frame + 1);
+    config.exit.frame = std::max<u64>(frame_durations_ns_.size(), last_input_frame + 1);
 
     std::filesystem::path path = path_;
     if (path.is_relative()) path = executable_directory / path;
     path = path.lexically_normal();
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
 
-    const nlohmann::json document = DiagnosticRunConfigToJson(config);
+    const nlohmann::json document = RunConfigToJson(config);
     Filesystem::WriteFile(path, klvk::AsBytes(document.dump(2) + "\n"));
 }
 

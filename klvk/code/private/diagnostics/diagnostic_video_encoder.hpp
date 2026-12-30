@@ -10,8 +10,8 @@
 namespace klvk
 {
 
-enum class DiagnosticVideoEncoding : u8;
-enum class DiagnosticVideoEncodingDevice : u8;
+enum class VideoEncoding : u8;
+enum class VideoEncodingDevice : u8;
 
 class DiagnosticVideoEncoder
 {
@@ -21,8 +21,8 @@ public:
         u32 width,
         u32 height,
         u64 frame_duration_ns,
-        DiagnosticVideoEncoding encoding,
-        DiagnosticVideoEncodingDevice encoding_device,
+        VideoEncoding encoding,
+        VideoEncodingDevice encoding_device,
         u8 compression_level,
         bool log_ffmpeg);
     ~DiagnosticVideoEncoder();

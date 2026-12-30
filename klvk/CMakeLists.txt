@@ -91,7 +91,6 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/camera/camera_2d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/camera/camera_3d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/camera/viewport.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/diagnostics/diagnostic_run_config.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/diagnostics/perf_recorder.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/diagnostics/speedscope_exporter.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/error_handling.hpp
@@ -118,6 +117,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/reflection/register_types.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/curve_renderer_2d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/instanced_sprite_renderer_2d.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/run_config.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/shader/define_handle.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/shader/shader.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/shader/shader_cache_manager.hpp

@@ -4,53 +4,41 @@
 #include <filesystem>
 
 #include "json/json_reader.hpp"
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
+#include "klvk/run_config.hpp"
 
 namespace klvk
 {
 
-// The diagnostic document, read and written in one place. Reading produces a
-// whole DiagnosticRunConfig with every field validated and every path resolved,
-// so nothing downstream ever sees the document itself.
-//
-// Writing lives here too because the two directions share one table per
-// enumeration: a value cannot become readable but unwritable, or be spelled
-// differently in each direction.
-class DiagnosticRunConfigJson
+class RunConfigJson
 {
 public:
-    [[nodiscard]] static DiagnosticRunConfig Read(
-        const JsonReader& root,
-        const std::filesystem::path& executable_directory,
-        std::optional<DiagnosticPresentation> presentation);
+    [[nodiscard]] static RunConfig Read(const JsonReader& root, bool recording);
+    [[nodiscard]] static nlohmann::json Write(const RunConfig& config);
+    static void ResolvePaths(RunConfig& config, const std::filesystem::path& executable_directory);
+    static void ValidateCombination(const RunConfig& config);
+    [[nodiscard]] static u64 StepFromFps(double fps);
 
-    [[nodiscard]] static nlohmann::json Write(const DiagnosticRunConfig& config);
-
-    // The command line accepts the same presentation names the document does, so
-    // it asks here instead of keeping a second table that could drift.
-    [[nodiscard]] static std::optional<DiagnosticPresentation> PresentationFromName(std::string_view name) noexcept;
-
-private:
-    static constexpr auto kPresentationNames = std::to_array<JsonReader::EnumName<DiagnosticPresentation>>({
-        {.name = "visible", .value = DiagnosticPresentation::Visible},
-        {.name = "hidden", .value = DiagnosticPresentation::Hidden},
-        {.name = "offscreen", .value = DiagnosticPresentation::Offscreen},
+    static constexpr auto kPresentationNames = std::to_array<JsonReader::EnumName<Presentation>>({
+        {.name = "visible", .value = Presentation::Visible},
+        {.name = "hidden", .value = Presentation::Hidden},
+        {.name = "offscreen", .value = Presentation::Offscreen},
     });
     static constexpr std::string_view kPresentationExpectation = "'visible', 'hidden', or 'offscreen'";
 
-    static constexpr auto kEncodingNames = std::to_array<JsonReader::EnumName<DiagnosticVideoEncoding>>({
-        {.name = "av1", .value = DiagnosticVideoEncoding::Av1},
-        {.name = "h264", .value = DiagnosticVideoEncoding::H264},
-        {.name = "mpeg4", .value = DiagnosticVideoEncoding::Mpeg4},
+    static constexpr auto kEncodingNames = std::to_array<JsonReader::EnumName<VideoEncoding>>({
+        {.name = "av1", .value = VideoEncoding::Av1},
+        {.name = "h264", .value = VideoEncoding::H264},
+        {.name = "mpeg4", .value = VideoEncoding::Mpeg4},
     });
     static constexpr std::string_view kEncodingExpectation = "'av1', 'h264', or 'mpeg4'";
 
-    static constexpr auto kEncodingDeviceNames = std::to_array<JsonReader::EnumName<DiagnosticVideoEncodingDevice>>({
-        {.name = "cpu", .value = DiagnosticVideoEncodingDevice::Cpu},
-        {.name = "gpu", .value = DiagnosticVideoEncodingDevice::Gpu},
+    static constexpr auto kEncodingDeviceNames = std::to_array<JsonReader::EnumName<VideoEncodingDevice>>({
+        {.name = "cpu", .value = VideoEncodingDevice::Cpu},
+        {.name = "gpu", .value = VideoEncodingDevice::Gpu},
     });
     static constexpr std::string_view kEncodingDeviceExpectation = "'cpu' or 'gpu'";
 
+private:
     static constexpr auto kActionNames = std::to_array<JsonReader::EnumName<InputAction>>({
         {.name = "press", .value = InputAction::Press},
         {.name = "release", .value = InputAction::Release},
@@ -80,22 +68,19 @@ private:
 
     [[nodiscard]] static edt::Vec2f ReadFloatVector(const JsonReader& value);
     [[nodiscard]] static std::optional<edt::Vec2<u32>> ReadFramebufferSize(const JsonReader& root);
-    [[nodiscard]] static DiagnosticClockConfig ReadClock(const JsonReader& root);
-    [[nodiscard]] static DiagnosticInputConfig ReadInput(const JsonReader& value);
-    [[nodiscard]] static DiagnosticCaptureConfig ReadCapture(const JsonReader& value);
-    [[nodiscard]] static DiagnosticDialogConfig ReadDialog(const JsonReader& value);
-    [[nodiscard]] static DiagnosticVideoConfig ReadVideo(const JsonReader& value);
-    [[nodiscard]] static DiagnosticCheckpointConfig ReadCheckpoints(const JsonReader& value);
-    static void ReadExit(const JsonReader& root, DiagnosticRunConfig& config);
+    [[nodiscard]] static ClockConfig ReadClock(const JsonReader& root);
+    [[nodiscard]] static InputConfig ReadInput(const JsonReader& value);
+    [[nodiscard]] static CaptureConfig ReadCapture(const JsonReader& value);
+    [[nodiscard]] static DialogConfig ReadDialog(const JsonReader& value);
+    [[nodiscard]] static VideoConfig ReadVideo(const JsonReader& value);
+    [[nodiscard]] static CheckpointConfig ReadCheckpoints(const JsonReader& value);
+    static void ReadExit(const JsonReader& root, RunConfig& config);
 
-    // Checks that need more than one field, run once the whole document is in.
-    static void ValidateCombination(const DiagnosticRunConfig& config);
-    static void ValidateExitDomain(const DiagnosticRunConfig& config);
-    static void ResolvePaths(DiagnosticRunConfig& config, const std::filesystem::path& executable_directory);
+    static void ValidateExitDomain(const RunConfig& config);
 
     static void
     WriteTrigger(nlohmann::json& object, const std::optional<u64>& frame, const std::optional<u64>& time_ns);
-    [[nodiscard]] static nlohmann::json WriteInputEvent(const DiagnosticInputEvent& event);
+    [[nodiscard]] static nlohmann::json WriteInputEvent(const InputEvent& event);
 };
 
 }  // namespace klvk

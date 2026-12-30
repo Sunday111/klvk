@@ -7,9 +7,9 @@
 #include <vector>
 
 #include "diagnostic_events.hpp"
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
 #include "klvk/events/event_listener_interface.hpp"
 #include "klvk/events/event_manager.hpp"
+#include "klvk/run_config.hpp"
 #include "klvk/timing/timer_manager.hpp"
 
 namespace klvk
@@ -28,10 +28,10 @@ struct DiagnosticCaptureBatch
 class DiagnosticReplayScheduler
 {
 public:
-    using InputCallback = std::function<void(const DiagnosticInputEvent&)>;
+    using InputCallback = std::function<void(const InputEvent&)>;
 
     DiagnosticReplayScheduler(
-        const DiagnosticRunConfig& config,
+        const RunConfig& config,
         events::EventManager& event_manager,
         InputCallback input_callback);
     ~DiagnosticReplayScheduler();
@@ -57,7 +57,7 @@ public:
 private:
     struct Capture
     {
-        DiagnosticCaptureConfig config;
+        CaptureConfig config;
         std::optional<u64> checkpoint_frame;
         bool queued = false;
         bool recorded = false;
@@ -65,11 +65,11 @@ private:
 
     void OnCaptureDue(const events::DiagnosticCaptureDue& event);
     void ScheduleCapture(size_t capture_index, bool quit_after_last_capture);
-    void ScheduleInput(const DiagnosticInputConfig& input);
-    void ScheduleQuit(const DiagnosticExitConfig& exit);
+    void ScheduleInput(const InputConfig& input);
+    void ScheduleQuit(const ExitConfig& exit);
 
     std::vector<Capture> captures_;
-    std::vector<DiagnosticDialogConfig> dialogs_;
+    std::vector<DialogConfig> dialogs_;
     std::vector<size_t> queued_without_ui_;
     std::vector<size_t> queued_with_ui_;
     TimerManager timers_;

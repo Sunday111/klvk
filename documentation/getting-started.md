@@ -89,7 +89,7 @@ int main(int argc, char** argv)
 ```
 
 Calling the base lifecycle methods preserves klvk's own frame and ImGui work. Use `RunWithArguments` rather than
-`Run` when the executable should accept [diagnostic command-line options](diagnostics.md).
+`Run` when the executable should accept [run, record, and replay commands](diagnostics.md).
 
 ## Build and run
 

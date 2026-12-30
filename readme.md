@@ -12,8 +12,8 @@ reflection, ImGui integration, cameras, text, and focused 2D renderers without h
   fluent graphics-pipeline builder remove repetitive ownership and setup code while retaining Vulkan-Hpp types.
 - **Reflected Slang shaders.** Shader stages compile to SPIR-V on demand, cache in memory and on disk, and expose their
   reflected interfaces for descriptor, push-constant, and stage validation.
-- **Deterministic diagnostics.** Applications can replay recorded input with a fixed clock, render without a display
-  server, capture framebuffers and video, and compare periodic framebuffer checkpoints.
+- **Recording and replay.** Use `--klvk record` for measured or fixed-step sessions, `--klvk replay` for playback
+  and video export, and `--klvk run` for scripted input, offscreen captures, and framebuffer checkpoints.
 - **Ready-made rendering tools.** Cameras, procedural meshes and textures, curve and sprite renderers, font outlines,
   an incrementally updated glyph atlas, and ImGui helpers cover common small-application needs.
 - **Traceable failures.** Vulkan-Hpp exceptions retain their `vk::Result` and carry cpptrace stack traces.
@@ -31,7 +31,7 @@ the `klvk` module; the repository's examples are available to any YAE project th
 | [Shaders](documentation/shaders.md) | Slang source layout, compilation cache, reflection, and specialization constants. |
 | [Input, events, and timers](documentation/input-events-timers.md) | Typed events, subscription lifetime, input vocabulary, and scheduling. |
 | [Text and utilities](documentation/text-and-utilities.md) | Fonts, glyph atlases, cameras, procedural data, ImGui, and numeric aliases. |
-| [Diagnostics](documentation/diagnostics.md) | Deterministic runs, input recording and replay, captures, video, checkpoints, and profiling. |
+| [Run commands and diagnostics](documentation/diagnostics.md) | Deterministic runs, input recording and replay, captures, video, checkpoints, and profiling. |
 | [Examples](documentation/examples.md) | What each example demonstrates and how to choose a starting point. |
 | [Vulkan conventions](documentation/vulkan.md) | Vulkan-Hpp configuration, ownership, errors, and synchronization boundaries. |
 
