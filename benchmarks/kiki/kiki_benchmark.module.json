@@ -1,4 +1,0 @@
-{
-    "ModuleType": "Executable",
-    "Dependencies": {"Public": ["kiki"]}
-}

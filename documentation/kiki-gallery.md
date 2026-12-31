@@ -1,4 +1,4 @@
-# Kiki gallery and CPU benchmark
+# Kiki gallery
 
 ## Orbit editor
 
@@ -24,27 +24,3 @@ To capture the inspector and preview without opening a window:
 ```sh
 yae run klvk_kiki_example -- --klvk run --presentation offscreen --size 1120x700 --frames 3 --capture gallery.png --capture-frame 3
 ```
-
-## CPU benchmark
-
-Run this explicitly in an optimized build:
-
-```sh
-yae run kiki_benchmark
-```
-
-The [benchmark](../benchmarks/kiki/code/private/kiki_benchmark.cpp) uses a fixed-width font stub and stops at
-the CPU draw list. It runs 40 warm-up frames and 200 measured frames for each workload at 100, 1,000 and
-10,000 rows.
-
-| Workload | Frame activity |
-| --- | --- |
-| `idle` | Leave a window of checkboxes unchanged. |
-| `interaction` | Move the pointer and alternate presses and releases on visible rows. |
-| `relayout` | Invalidate the entire tree before each frame. |
-| `scroll` | Scroll a virtual list of labels, reversing direction every 20 frames. |
-
-CSV columns after the workload name are per-frame averages for elapsed microseconds, ordinary scalar C++
-`operator new` calls, widgets measured, widgets painted and CPU draw commands. The scroll case counts logical
-rows, with only the visible rows submitted by the virtual list. CPU draw commands precede renderer batching.
-Use the same compiler, optimization settings and machine for comparisons.

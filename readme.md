@@ -41,7 +41,7 @@ native backends. `rendering/` contains cameras, meshes, textures, text and 2D re
 The Kiki integration lives in `ui/kiki/`. The application loads its [assets](modules/klvk/content)
 from the staged `content/` directory.
 
-[Examples](examples), [tests](tests) and [benchmarks](benchmarks) are separate build targets.
+[Examples](examples) and [tests](tests) are separate build targets.
 [Diagnostics](diagnostics) contains the external smoke runner and video presets.
 
 ## Documentation
