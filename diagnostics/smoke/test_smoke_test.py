@@ -15,6 +15,36 @@ def write_ppm(path: Path, width: int, height: int, pixels: bytes) -> None:
 
 
 class SmokeTestTests(unittest.TestCase):
+    def test_find_workspace_consumer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            manifest = root / "yae_workspace.json"
+            with patch.object(Path, "cwd", return_value=root / "deps" / "klvk"):
+                manifest.write_text(json.dumps({"projects": ["games/demo"], "active_project": "games/demo"}), encoding="utf-8")
+                self.assertEqual(smoke_test.default_project_directory(), root / "games/demo")
+                manifest.write_text(json.dumps({
+                    "projects": ["games/demo", "viewer"], "active_project": "viewer",
+                }), encoding="utf-8")
+                self.assertEqual(smoke_test.default_project_directory(), root / "viewer")
+                for workspace in (
+                    {"projects": ["a", "b"]},
+                    {"projects": ["a"]},
+                    {"projects": ["a"], "active_project": "missing"},
+                    {"projects": ["../outside"]},
+                    {"projects": [str(root / "absolute")]},
+                ):
+                    manifest.write_text(json.dumps(workspace), encoding="utf-8")
+                    with self.assertRaises(smoke_test.SmokeTestError):
+                        smoke_test.default_project_directory()
+
+    def test_workspace_of_runner_is_a_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            runner = root / "deps" / "klvk" / "diagnostics" / "smoke"
+            (root / "yae_workspace.json").write_text('{"projects":["game"],"active_project":"game"}', encoding="utf-8")
+            with patch.object(Path, "cwd", return_value=root.parent), patch.object(smoke_test, "SUITE_DIRECTORY", runner):
+                self.assertEqual(smoke_test.default_project_directory(), root / "game")
+
     def test_exact_images_match(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

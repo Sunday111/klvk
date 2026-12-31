@@ -94,7 +94,8 @@ The base lifecycle methods manage frame recording and [Kiki UI](kiki.md). Use `R
 
 ## Build and run
 
-Run YAE from the consumer project, not from the klvk checkout:
+Run YAE from the consumer project in your [YAE workspace](https://github.com/Sunday111/yae).
+The klvk sources used by that project live in `deps/klvk` under the workspace root.
 
 ```sh
 yae build my_application

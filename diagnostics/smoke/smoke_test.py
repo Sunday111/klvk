@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -90,12 +89,24 @@ def suite_fingerprint(path: Path, cases: list[dict[str, str]]) -> str:
 
 
 def default_project_directory() -> Path:
-    repositories = os.environ.get("YAE_CLONED_REPOSITORIES_DIR")
-    if not repositories:
-        raise SmokeTestError(
-            "--project-dir is required when YAE_CLONED_REPOSITORIES_DIR is not set"
-        )
-    return Path(repositories) / "Sunday111" / "verlet" / "main"
+    for start in (Path.cwd().resolve(), SUITE_DIRECTORY):
+        for root in (start, *start.parents):
+            manifest = root / "yae_workspace.json"
+            if not manifest.is_file():
+                continue
+            workspace = load_json(manifest)
+            projects = workspace.get("projects")
+            if not isinstance(projects, list) or not projects or not all(
+                isinstance(project, str) and project for project in projects
+            ):
+                raise SmokeTestError(f"Expected project paths in '{manifest}'")
+            active = workspace.get("active_project")
+            if active not in projects:
+                raise SmokeTestError(f"Select an active project in '{manifest}' or pass --project-dir")
+            if Path(active).is_absolute() or not (root / active).resolve().is_relative_to(root):
+                raise SmokeTestError(f"Expected a project path within '{root}'")
+            return root / active
+    raise SmokeTestError("Run capture in a YAE workspace or pass --project-dir")
 
 
 def prepare_config(source: Path, destination: Path, capture_directory: Path) -> list[str]:
@@ -364,7 +375,7 @@ def make_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     capture_parser = subparsers.add_parser("capture", help="build examples and capture this checkout")
-    capture_parser.add_argument("--project-dir", type=Path, help="consumer yae project (default: verlet/main)")
+    capture_parser.add_argument("--project-dir", type=Path, help="consumer project (default: active YAE workspace project)")
     capture_parser.add_argument("--output", type=Path, required=True, help="capture output directory")
     capture_parser.add_argument("--yae", default="yae", help="yae executable (default: %(default)s)")
     capture_parser.add_argument(

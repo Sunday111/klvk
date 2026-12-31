@@ -8,6 +8,14 @@ The suite excludes `curve_fractal`. Its workers generate random palettes and sub
 so the same fixed frame can contain different curves. Check new cases by capturing twice and comparing
 the images on each backend before relying on them as regression baselines.
 
+## Choose the consumer
+
+Run the commands below from the workspace’s `deps/klvk` checkout. Capture searches for `yae_workspace.json`
+above the working directory first, then above the runner. It requires `active_project` to name an entry in
+`projects`. Pass `--project-dir /path/to/consumer` to override that choice or to run outside a workspace.
+The consumer must include klvk. Capture uses `yae run` to build each target, stage its content and use
+the configured GPU launcher.
+
 ## Choose the graphics API
 
 Pass `--api vulkan` or `--api opengl` to `capture` to require that API in every example. If the requested API
@@ -55,9 +63,6 @@ python3 diagnostics/smoke/smoke_test.py compare \
   --candidate /tmp/klvk-smoke/branch \
   --diff-output /tmp/klvk-smoke/diff
 ```
-
-The default consumer is `$YAE_CLONED_REPOSITORIES_DIR/Sunday111/verlet/main`; pass `--project-dir` to use another yae
-project. Capture uses `yae run`, so it builds each target, stages its content, and uses the configured GPU launcher.
 
 Comparison is deliberately strict: any changed RGB pixel returns a failure. The console and `diff/report.json` record
 changed-pixel counts, maximum channel delta, mean absolute channel delta, and image hashes. Each file under `diff/` is
