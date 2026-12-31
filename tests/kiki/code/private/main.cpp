@@ -257,6 +257,35 @@ void TestCapture()
     Check(!ui.HasModal(), "modal did not close on cancellation");
 }
 
+void TestModalActivation()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    auto frame = [&]
+    {
+        ui.BeginFrame({800, 600}, 1.f / 60.f);
+        if (ui.BeginWindow("Inspector"))
+        {
+            if (!ui.HasModal()) ui.Focus(ui.Id("Delete"));
+            if (ui.Button("Delete")) ui.OpenModal("Confirm");
+        }
+        ui.EndWindow();
+        if (ui.BeginModal("Confirm"))
+        {
+            if (ui.Button("Cancel")) ui.CloseModal();
+            ui.EndModal();
+        }
+        ui.EndFrame();
+    };
+    ui.Keyboard(Key::Enter, true);
+    frame();
+    Check(ui.HasModal(), "opener activated the modal default in the same frame");
+    ui.Keyboard(Key::Enter, false);
+    frame();
+    ui.Keyboard(Key::Enter, true);
+    frame();
+    Check(!ui.HasModal(), "second Enter did not activate Cancel");
+}
 void TestFocus()
 {
     Scene scene;
@@ -385,6 +414,7 @@ int main()
         TestClipping();
         TestCapture();
         TestFocus();
+        TestModalActivation();
         TestSettings();
         TestDrag(true);
         TestDrag(false);

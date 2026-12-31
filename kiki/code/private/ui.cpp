@@ -104,7 +104,7 @@ struct Context::State
     };
     std::vector<WheelTarget> wheel_targets;
     IdType wheel_child{};
-    bool chrome{};
+    bool chrome{}, activation_consumed{};
     IdType modal{}, current{}, top{}, active{}, focus{}, pressed{}, released{};
     bool hovered{}, typing{}, consumed{}, mouse_capture{}, focus_seen{}, active_seen{};
     std::vector<bool> disabled{false};
@@ -303,6 +303,7 @@ void Context::BeginFrame(Vec2f size, float dt)
         s->times[i] = s->time;
         s->points[i] = s->pos;
     }
+    s->activation_consumed = false;
     s->pressed = s->released = s->top = 0;
     s->count = 0;
     s->active_seen = s->focus_seen = s->consumed = false;
@@ -448,7 +449,10 @@ bool Context::Interact(uint64_t id, Rect r)
             return s->hovered;
         }
     }
-    return Focused(id) && !s->typing && (KeyPressed(Key::Enter) || KeyPressed(Key::Space));
+    if (s->activation_consumed || !Focused(id) || s->typing) return false;
+    if (!KeyPressed(Key::Enter) && !KeyPressed(Key::Space)) return false;
+    s->activation_consumed = true;
+    return true;
 }
 void Context::Emit(Rect r, Color c, View text, TextureId t, Vec2f a, Vec2f b)
 {
