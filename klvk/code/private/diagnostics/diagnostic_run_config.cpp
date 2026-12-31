@@ -1,11 +1,10 @@
-#include <charconv>
-#include <cmath>
 #include <fstream>
 #include <limits>
-#include <map>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
+#include "clip/command.hpp"
 #include "diagnostics/diagnostic_run_config_json.hpp"
 #include "json/json_reader.hpp"
 #include "klvk/error_handling.hpp"
@@ -17,7 +16,7 @@ namespace klvk
 {
 namespace
 {
-RunConfig ReadConfig(const std::filesystem::path& path, bool recording)
+nlohmann::json ReadDocument(const std::filesystem::path& path)
 {
     std::ifstream stream(path);
     ErrorHandling::Ensure(stream.is_open(), "Failed to open run configuration '{}'", path.string());
@@ -45,8 +44,7 @@ RunConfig ReadConfig(const std::filesystem::path& path, bool recording)
     };
     try
     {
-        const nlohmann::json document = nlohmann::json::parse(stream, callback);
-        return RunConfigJson::Read(JsonReader{document, "root"}, recording);
+        return nlohmann::json::parse(stream, callback);
     }
     catch (const nlohmann::json::exception& exception)
     {
@@ -56,112 +54,54 @@ RunConfig ReadConfig(const std::filesystem::path& path, bool recording)
 
 using Arguments = std::span<const std::string_view>;
 
-std::string Help(std::string_view command)
+clip::Command RunCommands(VideoEncodingDevice default_video_device)
 {
-    std::string result = "Place application arguments before --klvk. Relative paths use the executable directory.\n";
-    if (command.empty())
+    clip::Command run("run", "Run interactively or render a bounded scene.");
+    clip::Command record("record", "Record native input until the window closes.");
+    clip::Command replay("replay", "Watch a recording or export it with its original size and timing.");
+    run.Positional("CONFIG", false)
+        .Option("--frames", "N", "Stop after N frames.")
+        .Option("--seconds", "S", "Stop after S seconds instead of a frame count.");
+    record.Positional("FILE")
+        .Option("--config", "CONFIG", "Load initial settings for live recording.")
+        .Option("--presentation", "visible", "Recording requires a visible window.");
+    replay.Positional("FILE");
+    for (auto* command : {&run, &record})
     {
-        return result + R"(--klvk run [CONFIG] [options]       Run interactively or render a bounded scene
---klvk record FILE [options]        Record native input until the window closes
---klvk replay FILE [options]        Watch a recording or export fixed-step video
---klvk help [run|record|replay]     Show command options
-)";
+        command->Option("--size", "WIDTHxHEIGHT", "Set the framebuffer dimensions.")
+            .Option("--fps", "RATE", "Use a fixed clock. Required for video export.");
     }
-    if (command == "record")
+    for (auto* command : {&run, &replay})
     {
-        return result + R"(--klvk record FILE [--config CONFIG] [--size WIDTHxHEIGHT] [--fps RATE]
-Record in a visible window with measured timing. Use --fps for later video export.
-)";
+        command->Option("--presentation", "visible|hidden|offscreen", "Hidden and offscreen runs require an exit.")
+            .Option("--video", "FILE.mp4", "Use a fixed clock and an even offscreen size.")
+            .Option("--codec", "av1|h264|mpeg4", "MPEG-4 requires CPU encoding.")
+            .Option(
+                "--device",
+                "cpu|gpu",
+                default_video_device == VideoEncodingDevice::Gpu ? "AV1 and H.264 default to GPU encoding."
+                                                                 : "Defaults to CPU encoding.")
+            .Option("--compression", "0..10")
+            .Option("--video-ui", "on|off")
+            .Option("--capture", "FILE.ppm")
+            .Option("--capture-frame", "N", "Defaults to frame 1.")
+            .Option("--checkpoint-every", "N", "Requires a frame-based exit.")
+            .Option("--write-checkpoints", "FILE");
     }
-    if (command == "run")
-    {
-        result += R"(--klvk run [CONFIG] [--size WIDTHxHEIGHT] [--fps RATE] [--frames N | --seconds S]
-Hidden and offscreen runs require an exit condition. Offscreen runs require a size.
-)";
-    }
-    else
-    {
-        ErrorHandling::Ensure(command == "replay", "Unknown klvk command '{}'. Try --klvk help", command);
-        result += "--klvk replay FILE (preserves the recorded size, clock and frame count)\n";
-    }
-    return result + R"(  --presentation visible|hidden|offscreen
-  --video FILE.mp4   Requires a fixed clock and even offscreen size
-  --codec av1|h264|mpeg4  --device cpu|gpu  --compression 0..10  --video-ui on|off
-  --capture FILE.ppm [--capture-frame N]   Defaults to frame 1
-  --checkpoint-every N [--write-checkpoints FILE]   Requires a frame-based exit
-)";
+    clip::Command commands(
+        "--klvk",
+        "Place application arguments before --klvk. Relative paths use the executable directory.");
+    commands.AddCommand(std::move(run)).AddCommand(std::move(record)).AddCommand(std::move(replay));
+    return commands;
 }
 
-class Options
+void ApplyVideo(const clip::Result& options, RunConfig& config)
 {
-public:
-    explicit Options(Arguments args)
-    {
-        while (!args.empty())
-        {
-            const auto token = args.front();
-            args = args.subspan(1);
-            const auto split = token.find('=');
-            const auto name = token.substr(0, split);
-            ErrorHandling::Ensure(name.starts_with("--") && name != "--klvk", "Unexpected argument '{}'", token);
-            std::string_view value;
-            if (split == token.npos)
-            {
-                ErrorHandling::Ensure(!args.empty(), "{} requires a value", name);
-                value = args.front();
-                args = args.subspan(1);
-            }
-            else
-                value = token.substr(split + 1);
-            ErrorHandling::Ensure(!value.empty() && !value.starts_with("--"), "{} requires a value", name);
-            ErrorHandling::Ensure(values_.emplace(name, value).second, "{} was specified more than once", name);
-        }
-    }
-
-    std::optional<std::string_view> Take(std::string_view name)
-    {
-        auto entry = values_.extract(name);
-        if (entry.empty()) return std::nullopt;
-        return entry.mapped();
-    }
-
-    void CheckRemaining(std::string_view command) const
-    {
-        if (!values_.empty())
-        {
-            ErrorHandling::ThrowWithMessage(
-                "Unexpected option '{}' for {}. Try --klvk help {}",
-                values_.begin()->first,
-                command,
-                command);
-        }
-    }
-
-private:
-    std::map<std::string_view, std::string_view> values_;
-};
-
-template <typename T>
-T Number(std::string_view text, std::string_view option, bool allow_zero = false)
-{
-    T value{};
-    const auto end = text.data() + text.size();
-    const auto [ptr, error] = std::from_chars(text.data(), end, value);
-    ErrorHandling::Ensure(
-        error == std::errc{} && ptr == end && std::isfinite(value) && (allow_zero ? value >= 0 : value > 0),
-        "Invalid value '{}' for {}",
-        text,
-        option);
-    return value;
-}
-
-void ApplyVideo(Options& options, RunConfig& config)
-{
-    const auto path = options.Take("--video");
-    const auto codec = options.Take("--codec");
-    const auto device = options.Take("--device");
-    const auto compression = options.Take("--compression");
-    const auto ui = options.Take("--video-ui");
+    const auto path = options.Get("--video");
+    const auto codec = options.Get("--codec");
+    const auto device = options.Get("--device");
+    const auto compression = options.Get("--compression");
+    const auto ui = options.Get("--video-ui");
     if (path)
     {
         if (!config.video) config.video.emplace();
@@ -187,11 +127,8 @@ void ApplyVideo(Options& options, RunConfig& config)
             RunConfigJson::kEncodingDeviceExpectation);
     if (compression)
     {
-        video.compression_level = Number<u8>(*compression, "--compression", true);
-        ErrorHandling::Ensure(
-            video.compression_level <= VideoConfig::kMaximumCompressionLevel,
-            "--compression must be between 0 and {}",
-            VideoConfig::kMaximumCompressionLevel);
+        video.compression_level =
+            clip::ParseNumber<u8>(*compression, "--compression", 0, VideoConfig::kMaximumCompressionLevel);
     }
     if (ui)
     {
@@ -200,25 +137,25 @@ void ApplyVideo(Options& options, RunConfig& config)
     }
 }
 
-void ApplyOutput(Options& options, RunArguments& result, const std::filesystem::path& directory)
+void ApplyOutput(const clip::Result& options, RunArguments& result, const std::filesystem::path& directory)
 {
     auto& config = *result.config;
     ApplyVideo(options, config);
-    const auto frame = options.Take("--capture-frame");
-    const auto capture = options.Take("--capture");
+    const auto frame = options.Get("--capture-frame");
+    const auto capture = options.Get("--capture");
     ErrorHandling::Ensure(!frame || capture, "--capture-frame requires --capture");
     if (capture)
     {
         CaptureConfig entry;
-        entry.frame = frame ? Number<u64>(*frame, "--capture-frame") : 1;
+        entry.frame = frame ? clip::ParseNumber<u64>(*frame, "--capture-frame", 1) : 1;
         entry.path = *capture;
         ErrorHandling::Ensure(entry.path.extension() == ".ppm", "--capture requires a .ppm path");
         config.captures.push_back(std::move(entry));
     }
-    if (auto every = options.Take("--checkpoint-every"))
+    if (auto every = options.Get("--checkpoint-every"))
     {
         if (!config.checkpoints) config.checkpoints.emplace();
-        config.checkpoints->every_frames = Number<u64>(*every, "--checkpoint-every");
+        config.checkpoints->every_frames = clip::ParseNumber<u64>(*every, "--checkpoint-every", 1);
         for (const auto& checkpoint : config.checkpoints->expected)
         {
             ErrorHandling::Ensure(
@@ -227,7 +164,7 @@ void ApplyOutput(Options& options, RunArguments& result, const std::filesystem::
                 checkpoint.frame);
         }
     }
-    if (auto path = options.Take("--write-checkpoints"))
+    if (auto path = options.Get("--write-checkpoints"))
     {
         ErrorHandling::Ensure(
             config.checkpoints.has_value(),
@@ -236,36 +173,41 @@ void ApplyOutput(Options& options, RunArguments& result, const std::filesystem::
     }
 }
 
-void ApplyTimingAndSize(Options& options, RunConfig& config, bool recording)
+void ApplyTimingAndSize(const clip::Result& options, RunConfig& config, bool recording)
 {
-    if (auto size = options.Take("--size"))
+    if (auto size = options.Get("--size"))
     {
         const auto split = size->find('x');
         ErrorHandling::Ensure(split != size->npos, "--size expects WIDTHxHEIGHT");
-        const auto width = Number<u32>(size->substr(0, split), "--size");
-        const auto height = Number<u32>(size->substr(split + 1), "--size");
         constexpr auto limit = static_cast<u32>(std::numeric_limits<int>::max());
-        ErrorHandling::Ensure(width <= limit && height <= limit, "--size exceeds the runtime integer size limit");
+        const auto width = clip::ParseNumber<u32>(size->substr(0, split), "--size", 1, limit);
+        const auto height = clip::ParseNumber<u32>(size->substr(split + 1), "--size", 1, limit);
         config.framebuffer_size = edt::Vec2<u32>{width, height};
     }
-    if (auto fps = options.Take("--fps"))
+    if (auto fps = options.Get("--fps"))
     {
         ErrorHandling::Ensure(config.clock.frame_durations_ns.empty(), "--fps cannot replace recorded frame durations");
-        config.clock.fixed_step_ns = RunConfigJson::StepFromFps(Number<double>(*fps, "--fps"));
+        config.clock.fixed_step_ns = RunConfigJson::StepFromFps(clip::ParseNumber<double>(*fps, "--fps"));
     }
     if (recording) return;
-    const auto frames = options.Take("--frames");
-    const auto seconds = options.Take("--seconds");
+    const auto frames = options.Get("--frames");
+    const auto seconds = options.Get("--seconds");
     ErrorHandling::Ensure(!frames || !seconds, "--frames and --seconds cannot be combined");
     if (frames || seconds) config.exit = {};
-    if (frames) config.exit.frame = Number<u64>(*frames, "--frames");
-    if (seconds) config.exit.time_ns = TimerDurationFromSeconds(Number<double>(*seconds, "--seconds")).count();
+    if (frames) config.exit.frame = clip::ParseNumber<u64>(*frames, "--frames", 1);
+    if (seconds)
+    {
+        const auto duration = clip::ParseNumber<double>(*seconds, "--seconds");
+        ErrorHandling::Ensure(duration > 0, "--seconds must be positive");
+        config.exit.time_ns = TimerDurationFromSeconds(duration).count();
+    }
 }
 }  // namespace
 
 RunConfig LoadRunConfig(const std::filesystem::path& path, const std::filesystem::path& executable_directory)
 {
-    auto config = ReadConfig((executable_directory / path).lexically_normal(), false);
+    const auto document = ReadDocument((executable_directory / path).lexically_normal());
+    auto config = RunConfigJson::Read(JsonReader{document, "root"}, false);
     RunConfigJson::ResolvePaths(config, executable_directory);
     RunConfigJson::ValidateCombination(config);
     return config;
@@ -276,7 +218,10 @@ nlohmann::json RunConfigToJson(const RunConfig& config)
     return RunConfigJson::Write(config);
 }
 
-RunArguments ParseRunArguments(Arguments arguments, const std::filesystem::path& executable_directory)
+RunArguments ParseRunArguments(
+    Arguments arguments,
+    const std::filesystem::path& executable_directory,
+    VideoEncodingDevice default_video_device)
 {
     RunArguments result;
     while (!arguments.empty() && arguments.front() != "--klvk")
@@ -290,43 +235,30 @@ RunArguments ParseRunArguments(Arguments arguments, const std::filesystem::path&
         arguments = arguments.subspan(1);
     }
     if (arguments.empty()) return result;
-    ErrorHandling::Ensure(arguments.size() >= 2, "--klvk requires a command. Try --klvk help");
-    const auto command = arguments[1];
-    arguments = arguments.subspan(2);
-    if (command == "help")
+    const auto options = RunCommands(default_video_device).Parse(arguments.subspan(1));
+    if (!options.help.empty())
     {
-        ErrorHandling::Ensure(arguments.size() <= 1, "Expected --klvk help [command]");
-        result.help = Help(arguments.empty() ? std::string_view{} : arguments.front());
+        result.help = options.help;
         return result;
     }
-    const bool recording = command == "record";
-    result.replay = command == "replay";
-    ErrorHandling::Ensure(
-        recording || result.replay || command == "run",
-        "Unknown klvk command '{}'. Try --klvk help",
-        command);
-    if (arguments.size() == 1 && arguments.front() == "--help")
-    {
-        result.help = Help(command);
-        return result;
-    }
-    std::optional<std::string_view> file;
-    if (!arguments.empty() && !arguments.front().starts_with("--"))
-    {
-        file = arguments.front();
-        ErrorHandling::Ensure(!file->empty(), "{} requires a non-empty path", command);
-        arguments = arguments.subspan(1);
-    }
-    ErrorHandling::Ensure(command == "run" || file, "{} requires a file path", command);
-    Options options(arguments);
+    const bool recording = options.command == "record";
+    result.replay = options.command == "replay";
+    auto file = options.Get("CONFIG");
+    if (result.replay) file = options.Get("FILE");
     if (recording)
     {
-        result.input_record_path = (executable_directory / *file).lexically_normal();
-        file = options.Take("--config");
+        result.input_record_path = (executable_directory / options.Get("FILE").value()).lexically_normal();
+        file = options.Get("--config");
     }
     auto& config = result.config.emplace();
     config.show_diagnostic_window = recording;
-    if (file) config = ReadConfig((executable_directory / *file).lexically_normal(), recording);
+    bool device_specified = options.Contains("--device");
+    if (file)
+    {
+        const auto document = ReadDocument((executable_directory / *file).lexically_normal());
+        config = RunConfigJson::Read(JsonReader{document, "root"}, recording);
+        device_specified = device_specified || (config.video && document.at("video").contains("device"));
+    }
     if (result.replay)
     {
         ErrorHandling::Ensure(
@@ -338,13 +270,14 @@ RunArguments ParseRunArguments(Arguments arguments, const std::filesystem::path&
     else
         ApplyTimingAndSize(options, config, recording);
     if (!recording) ApplyOutput(options, result, executable_directory);
-    if (auto presentation = options.Take("--presentation"))
+    if (config.video && !device_specified && config.video->encoding != VideoEncoding::Mpeg4)
+        config.video->encoding_device = default_video_device;
+    if (auto presentation = options.Get("--presentation"))
     {
         config.presentation = JsonReader{nlohmann::json(*presentation), "--presentation"}.EnumValue(
             RunConfigJson::kPresentationNames,
             RunConfigJson::kPresentationExpectation);
     }
-    options.CheckRemaining(command);
     if (recording)
     {
         ErrorHandling::Ensure(
@@ -362,15 +295,8 @@ RunArguments ParseRunArguments(Arguments arguments, const std::filesystem::path&
     return result;
 }
 
-RunArguments ParseRunArguments(int argc, char** argv)
+RunArguments ParseRunArguments(int argc, char** argv, VideoEncodingDevice default_video_device)
 {
-    ErrorHandling::Ensure(argc >= 0 && (argc == 0 || argv != nullptr), "Invalid argument list");
-    std::vector<std::string_view> args;
-    for (int index = 1; index < argc; ++index)
-    {
-        ErrorHandling::Ensure(argv[index] != nullptr, "Null command-line argument at index {}", index);
-        args.emplace_back(argv[index]);
-    }
-    return ParseRunArguments(args, os::GetExecutableDir());
+    return ParseRunArguments(clip::Arguments(argc, argv), os::GetExecutableDir(), default_video_device);
 }
 }  // namespace klvk

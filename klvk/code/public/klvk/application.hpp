@@ -42,7 +42,7 @@ public:
 
     virtual void Initialize();
     virtual void Run();
-    void RunWithArguments(int argc, char** argv);
+    void RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
     void RunWithArguments(RunArguments arguments);
     virtual void PreTick();
     virtual void BeforeSwapchainRender(vk::CommandBuffer command_buffer);

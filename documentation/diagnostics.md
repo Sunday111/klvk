@@ -258,7 +258,9 @@ waits for GPU completion and outstanding writes.
 
 Video requires offscreen presentation, a fixed clock, and even framebuffer dimensions. The clock supplies its frame
 rate and exact timebase. `codec` is `av1` (default), `h264`, or `mpeg4`; `device` is `cpu` (default) or
-`gpu`. MPEG-4 supports CPU only. GPU AV1 and H.264 select FFmpeg's NVIDIA encoders and fail clearly if the hardware or
+`gpu`. Applications can pass `VideoEncodingDevice::Gpu` to `RunWithArguments` or `ParseRunArguments`
+to default to GPU encoding for AV1 and H.264. An explicit `--device` takes precedence over `video.device`,
+which takes precedence over the application default. MPEG-4 supports CPU only. GPU AV1 and H.264 select FFmpeg's NVIDIA encoders and fail clearly if the hardware or
 encoder is unavailable.
 
 `compression` ranges from 0 through 10 and defaults to 3. Higher values mean stronger compression and lower

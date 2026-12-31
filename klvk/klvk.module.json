@@ -15,6 +15,7 @@
             "imgui_vulkan"
         ],
         "Private": [
+            "clip",
             "glfw",
             "spdlog",
             "slang",

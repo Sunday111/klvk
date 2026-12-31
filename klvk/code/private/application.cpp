@@ -479,9 +479,9 @@ void Application::RunImpl()
     }
 }
 
-void Application::RunWithArguments(int argc, char** argv)
+void Application::RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device)
 {
-    auto arguments = ParseRunArguments(argc, argv);
+    auto arguments = ParseRunArguments(argc, argv, default_video_device);
     if (!arguments.application_arguments.empty())
     {
         ErrorHandling::ThrowWithMessage(

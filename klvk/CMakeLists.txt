@@ -166,7 +166,8 @@ target_link_libraries(klvk PUBLIC ass
                                   VulkanHpp
                                   VulkanMemoryAllocator
                                   imgui_vulkan)
-target_link_libraries(klvk PRIVATE glfw
+target_link_libraries(klvk PRIVATE clip
+                                   glfw
                                    spdlog::spdlog
                                    slang::slang
                                    freetype

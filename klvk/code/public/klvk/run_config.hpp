@@ -207,7 +207,9 @@ struct RunArguments
 
 [[nodiscard]] RunArguments ParseRunArguments(
     std::span<const std::string_view> arguments,
-    const std::filesystem::path& executable_directory);
-[[nodiscard]] RunArguments ParseRunArguments(int argc, char** argv);
+    const std::filesystem::path& executable_directory,
+    VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
+[[nodiscard]] RunArguments
+ParseRunArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
 
 }  // namespace klvk

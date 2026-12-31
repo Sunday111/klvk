@@ -264,6 +264,12 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     Ensure(!help.config && help.help.contains("record") && help.help.contains("replay"), "missing command list");
     Ensure(parse({"--klvk", "help", "record"}).help.contains("--config"), "missing recording help");
     Ensure(parse({"--klvk", "replay", "--help"}).help.contains("--video"), "missing replay help");
+    Ensure(!parse({"--klvk", "help", "replay"}).help.contains("--size"), "replay advertised a size override");
+    Ensure(!parse({"--klvk", "help", "record"}).help.contains("--frames"), "record advertised automatic exit");
+    const auto joined = parse({"--klvk", "run", "--size=64x48", "--frames=2", "--presentation=offscreen"});
+    Ensure(
+        joined.config->framebuffer_size == edt::Vec2<u32>{64, 48} && joined.config->exit.frame == 2,
+        "joined options lost their values");
 
     const auto live = parse({"--size", "128", "--klvk", "record", "session.json"});
     Ensure(live.application_arguments == plain.application_arguments, "application options crossed the namespace");
@@ -290,6 +296,42 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         watch.replay && watch.config && watch.config->presentation == klvk::Presentation::Visible &&
             watch.config->clock.fixed_step_ns == 20'000'000 && watch.config->exit.frame == 3,
         "watching a recording changed its timing or hid the window");
+    using Device = klvk::VideoEncodingDevice;
+    const auto gpu_default = [&](std::initializer_list<std::string_view> arguments)
+    {
+        return klvk::ParseRunArguments(std::span{arguments.begin(), arguments.size()}, root, Device::Gpu);
+    };
+    Ensure(
+        gpu_default({"--klvk", "replay", "session.json", "--video", "out.mp4"}).config->video->encoding_device ==
+            Device::Gpu,
+        "replay ignored the application's default encoder");
+    Ensure(
+        gpu_default({"--klvk", "run", "session.json", "--video", "out.mp4", "--device", "cpu"})
+                .config->video->encoding_device == Device::Cpu,
+        "the application default overrode --device");
+    Write(root / "implicit.json", R"({
+        "version":2, "size":[64,48], "clock":{"mode":"fixed","fps":60},
+        "exit":{"frame":3}, "video":{"path":"out.mp4","codec":"h264"}
+    })");
+    Ensure(
+        gpu_default({"--klvk", "run", "implicit.json"}).config->video->encoding_device == Device::Gpu,
+        "configured video ignored the application's default encoder");
+    Ensure(
+        gpu_default({"--klvk", "run", "implicit.json", "--codec", "mpeg4"}).config->video->encoding_device ==
+            Device::Cpu,
+        "MPEG-4 selected a hardware encoder");
+    Write(root / "explicit.json", R"({
+        "version":2, "size":[64,48], "clock":{"mode":"fixed","fps":60},
+        "exit":{"frame":3}, "video":{"path":"out.mp4","device":"cpu"}
+    })");
+    Ensure(
+        gpu_default({"--klvk", "run", "explicit.json"}).config->video->encoding_device == Device::Cpu,
+        "the application default overrode video.device");
+    Ensure(
+        gpu_default({"--klvk", "run", "explicit.json", "--device", "gpu"}).config->video->encoding_device ==
+            Device::Gpu,
+        "video.device overrode --device");
+
     const auto export_video = parse(
         {"--klvk",
          "replay",
