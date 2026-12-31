@@ -235,26 +235,16 @@ nlohmann::json RunConfigToJson(const RunConfig& config)
 RunArguments ParseRunArguments(
     Arguments arguments,
     const std::filesystem::path& executable_directory,
+    clip::Command application,
     VideoEncodingDevice default_video_device)
 {
+    application.AddNamespace(RunCommands(default_video_device));
     RunArguments result;
-    while (!arguments.empty() && arguments.front() != "--klvk")
-    {
-        const auto token = arguments.front();
-        ErrorHandling::Ensure(
-            !token.starts_with("--klvk-") && !token.starts_with("--klvk="),
-            "Unknown klvk option '{}'. Try --klvk help",
-            token);
-        result.application_arguments.push_back(token);
-        arguments = arguments.subspan(1);
-    }
-    if (arguments.empty()) return result;
-    const auto options = RunCommands(default_video_device).Parse(arguments.subspan(1));
-    if (!options.help.empty())
-    {
-        result.help = options.help;
-        return result;
-    }
+    result.application_arguments = application.Parse(arguments);
+    result.help = std::move(result.application_arguments.help);
+    const auto engine = result.application_arguments.namespaces.extract("--klvk");
+    if (!result.help.empty() || engine.empty()) return result;
+    const auto& options = engine.mapped();
     const bool recording = options.command == "record";
     result.replay = options.command == "replay";
     auto file = options.Get("CONFIG");
@@ -323,8 +313,13 @@ RunArguments ParseRunArguments(
     return result;
 }
 
-RunArguments ParseRunArguments(int argc, char** argv, VideoEncodingDevice default_video_device)
+RunArguments
+ParseRunArguments(int argc, char** argv, void (*configure)(clip::Command&), VideoEncodingDevice default_video_device)
 {
-    return ParseRunArguments(clip::Arguments(argc, argv), os::GetExecutableDir(), default_video_device);
+    const auto arguments = clip::Arguments(argc, argv);
+    const auto name = argc && argv[0] ? std::filesystem::path(argv[0]).filename().string() : std::string{};
+    clip::Command application(name.empty() || name.find_first_of(" \t\r\n=") != name.npos ? "app" : name);
+    if (configure) configure(application);
+    return ParseRunArguments(arguments, os::GetExecutableDir(), std::move(application), default_video_device);
 }
 }  // namespace klvk

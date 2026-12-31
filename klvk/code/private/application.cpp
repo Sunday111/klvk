@@ -484,14 +484,7 @@ void Application::RunImpl()
 
 void Application::RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device)
 {
-    auto arguments = ParseRunArguments(argc, argv, default_video_device);
-    if (!arguments.application_arguments.empty())
-    {
-        ErrorHandling::ThrowWithMessage(
-            "Unexpected application argument '{}'",
-            arguments.application_arguments.front());
-    }
-    RunWithArguments(std::move(arguments));
+    RunWithArguments(ParseRunArguments(argc, argv, nullptr, default_video_device));
 }
 
 void Application::RunWithArguments(RunArguments arguments)

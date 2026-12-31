@@ -2,9 +2,10 @@
 
 All bundled examples accept the same klvk commands. From a YAE consumer project, put application arguments
 after YAE's `--` separator and before `--klvk`. Everything after `--klvk` belongs to klvk. Omit the namespace
-for ordinary interactive use.
+for ordinary interactive use. Use `--help` for combined help or `--klvk --help` for engine commands.
 
 ```sh
+yae run klvk_minimal_cube_example -- --help
 yae run klvk_minimal_cube_example -- --klvk help
 yae run klvk_minimal_cube_example -- --klvk help run
 yae run klvk_minimal_cube_example -- --klvk run \

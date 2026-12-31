@@ -157,6 +157,7 @@ set(module_source_files
 add_library(klvk STATIC ${module_source_files})
 set_generic_compiler_options(klvk PRIVATE)
 target_link_libraries(klvk PUBLIC ass
+                                  clip
                                   edt
                                   fmt
                                   refl
@@ -167,8 +168,7 @@ target_link_libraries(klvk PUBLIC ass
                                   VulkanHpp
                                   VulkanMemoryAllocator
                                   imgui_vulkan)
-target_link_libraries(klvk PRIVATE clip
-                                   glfw
+target_link_libraries(klvk PRIVATE glfw
                                    spdlog::spdlog
                                    slang::slang
                                    freetype

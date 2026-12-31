@@ -3,6 +3,7 @@
     "Dependencies": {
         "Public": [
             "ass",
+            "clip",
             "edt",
             "fmtlib",
             "refl",
@@ -15,7 +16,6 @@
             "imgui_vulkan"
         ],
         "Private": [
-            "clip",
             "glfw",
             "spdlog",
             "slang",

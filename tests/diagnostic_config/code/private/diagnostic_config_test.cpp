@@ -246,7 +246,9 @@ void TestCommandLineParsing(const std::filesystem::path& root)
 {
     const auto parse = [&](std::initializer_list<std::string_view> arguments)
     {
-        return klvk::ParseRunArguments(std::span{arguments.begin(), arguments.size()}, root);
+        clip::Command app("example");
+        app.Option("--size", "COUNT");
+        return klvk::ParseRunArguments(std::span{arguments.begin(), arguments.size()}, root, std::move(app));
     };
     const auto reject = [&](std::initializer_list<std::string_view> arguments)
     {
@@ -258,9 +260,14 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     Ensure(
         !plain.config && !plain.input_record_path && !plain.write_checkpoints_path && plain.help.empty(),
         "application-only arguments started a configured run");
-    Ensure(plain.application_arguments == std::vector<std::string_view>{"--size", "128"}, "application arguments lost");
+    Ensure(plain.application_arguments.Get("--size") == "128", "application arguments lost");
 
+    const auto combined = parse({"--help"});
+    Ensure(
+        !combined.config && combined.help.contains("--size COUNT") && combined.help.contains("--klvk record"),
+        "combined help omitted a namespace");
     const auto help = parse({"--klvk", "help"});
+    Ensure(!help.help.contains("--size COUNT"), "engine help included application options");
     Ensure(!help.config && help.help.contains("record") && help.help.contains("replay"), "missing command list");
     Ensure(parse({"--klvk", "help", "record"}).help.contains("--config"), "missing recording help");
     Ensure(parse({"--klvk", "replay", "--help"}).help.contains("--video"), "missing replay help");
@@ -279,8 +286,13 @@ void TestCommandLineParsing(const std::filesystem::path& root)
             !std::filesystem::exists(destination),
         "automatic recording did not select a free JSON beside the executable");
 
+    const auto both = parse({"--size=128", "--klvk", "run", "--size=64x48"});
+    Ensure(
+        both.application_arguments.Get("--size") == "128" && both.application_arguments.namespaces.empty() &&
+            both.config->framebuffer_size == edt::Vec2<u32>{64, 48},
+        "engine options leaked into application arguments");
     const auto live = parse({"--size", "128", "--klvk", "record", "session.json"});
-    Ensure(live.application_arguments == plain.application_arguments, "application options crossed the namespace");
+    Ensure(live.application_arguments.Get("--size") == "128", "application options crossed the namespace");
     Ensure(
         !live.generated_input_record_path && live.input_record_path == root / "session.json",
         "recording path was not executable-relative");
@@ -325,7 +337,11 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     using Device = klvk::VideoEncodingDevice;
     const auto gpu_default = [&](std::initializer_list<std::string_view> arguments)
     {
-        return klvk::ParseRunArguments(std::span{arguments.begin(), arguments.size()}, root, Device::Gpu);
+        return klvk::ParseRunArguments(
+            std::span{arguments.begin(), arguments.size()},
+            root,
+            clip::Command("example"),
+            Device::Gpu);
     };
     Ensure(
         gpu_default({"--klvk", "replay", "session.json", "--video", "out.mp4"}).config->video->encoding_device ==

@@ -22,16 +22,28 @@ only override `Initialize` and `Tick`.
 
 ## Application arguments
 
-For executables with their own options, include `<klvk/run_config.hpp>` and parse once. The application receives
-only the arguments before `--klvk`, excluding the executable name. Skip application-specific startup for klvk help.
+Register application options with a function that takes a `clip::Command&`. klvk adds its own namespace
+and parses both groups once. Bare `--help` lists both groups, while `--klvk --help` lists engine commands.
 
 ```cpp
-klvk::RunArguments args = klvk::ParseRunArguments(argc, argv);
-if (args.help.empty()) app.ParseOptions(args.application_arguments);
+void ConfigureOptions(clip::Command& app)
+{
+    app.Option("--preset", "FILE", "Load a simulation preset.");
+}
+```
+
+In the entry point, include `<klvk/run_config.hpp>` and read the parsed application options before startup.
+
+```cpp
+auto args = klvk::ParseRunArguments(argc, argv, ConfigureOptions);
+if (args.help.empty())
+{
+    if (auto preset = args.application_arguments.Get("--preset")) app.SetPreset(*preset);
+}
 app.RunWithArguments(std::move(args));
 ```
 
-Here `ParseOptions` is supplied by the application. The resolved `args.config` is an optional `klvk::RunConfig`.
+Here the application supplies `SetPreset`. The resolved `args.config` is an optional `klvk::RunConfig`.
 During initialization, `GetRunApplicationConfig()` exposes its application JSON object and `GetRunExitFrame()`
 returns the optional frame limit. To read or serialize a configuration independently, use
 `klvk::LoadRunConfig(path, executable_directory)` and `klvk::RunConfigToJson(config)`.

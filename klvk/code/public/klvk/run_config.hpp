@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "clip/command.hpp"
 #include "edt/math/matrix.hpp"
 #include "klvk/input.hpp"
 #include "klvk/integral_aliases.hpp"
@@ -198,7 +199,7 @@ struct RunConfig
 
 struct RunArguments
 {
-    std::vector<std::string_view> application_arguments;
+    clip::Result application_arguments;
     std::optional<RunConfig> config;
     std::optional<std::filesystem::path> input_record_path;
     bool generated_input_record_path = false;
@@ -210,8 +211,12 @@ struct RunArguments
 [[nodiscard]] RunArguments ParseRunArguments(
     std::span<const std::string_view> arguments,
     const std::filesystem::path& executable_directory,
+    clip::Command application = clip::Command("app"),
     VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
-[[nodiscard]] RunArguments
-ParseRunArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
+[[nodiscard]] RunArguments ParseRunArguments(
+    int argc,
+    char** argv,
+    void (*configure)(clip::Command&) = nullptr,
+    VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
 
 }  // namespace klvk
