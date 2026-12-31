@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "clip/command.hpp"
+#include "diagnostics/diagnostic_output.hpp"
 #include "diagnostics/diagnostic_run_config_json.hpp"
 #include "json/json_reader.hpp"
 #include "klvk/error_handling.hpp"
@@ -57,12 +58,14 @@ using Arguments = std::span<const std::string_view>;
 clip::Command RunCommands(VideoEncodingDevice default_video_device)
 {
     clip::Command run("run", "Run interactively or render a bounded scene.");
-    clip::Command record("record", "Record native input until the window closes.");
+    clip::Command record(
+        "record",
+        "Record native input until the window closes. Omit FILE to save record_<hex>.json beside the executable.");
     clip::Command replay("replay", "Watch a recording or export it with its original size and timing.");
     run.Positional("CONFIG", false)
         .Option("--frames", "N", "Stop after N frames.")
         .Option("--seconds", "S", "Stop after S seconds instead of a frame count.");
-    record.Positional("FILE")
+    record.Positional("FILE", false)
         .Option("--config", "CONFIG", "Load initial settings for live recording.")
         .Option("--presentation", "visible", "Recording requires a visible window.");
     replay.Positional("FILE");
@@ -74,7 +77,10 @@ clip::Command RunCommands(VideoEncodingDevice default_video_device)
     for (auto* command : {&run, &replay})
     {
         command->Option("--presentation", "visible|hidden|offscreen", "Hidden and offscreen runs require an exit.")
-            .Option("--video", "FILE.mp4", "Use a fixed clock and an even offscreen size.")
+            .OptionalValue(
+                "--video",
+                "FILE.mp4",
+                "Omit FILE for replay_<random>.mp4. Requires a fixed clock and even dimensions.")
             .Option("--codec", "av1|h264|mpeg4", "MPEG-4 requires CPU encoding.")
             .Option(
                 "--device",
@@ -95,7 +101,7 @@ clip::Command RunCommands(VideoEncodingDevice default_video_device)
     return commands;
 }
 
-void ApplyVideo(const clip::Result& options, RunConfig& config)
+void ApplyVideo(const clip::Result& options, RunConfig& config, const std::filesystem::path& directory)
 {
     const auto path = options.Get("--video");
     const auto codec = options.Get("--codec");
@@ -105,7 +111,15 @@ void ApplyVideo(const clip::Result& options, RunConfig& config)
     if (path)
     {
         if (!config.video) config.video.emplace();
-        config.video->path = *path;
+        if (path->empty())
+        {
+            const auto file = options.Get("FILE");
+            config.video->generated_path = true;
+            config.video->path =
+                diagnostic_output::kVideo.Generate(file ? (directory / *file).parent_path() : directory);
+        }
+        else
+            config.video->path = *path;
         ErrorHandling::Ensure(config.video->path.extension() == ".mp4", "--video requires a .mp4 path");
         config.presentation = Presentation::Offscreen;
     }
@@ -140,7 +154,7 @@ void ApplyVideo(const clip::Result& options, RunConfig& config)
 void ApplyOutput(const clip::Result& options, RunArguments& result, const std::filesystem::path& directory)
 {
     auto& config = *result.config;
-    ApplyVideo(options, config);
+    ApplyVideo(options, config, directory);
     const auto frame = options.Get("--capture-frame");
     const auto capture = options.Get("--capture");
     ErrorHandling::Ensure(!frame || capture, "--capture-frame requires --capture");
@@ -247,7 +261,13 @@ RunArguments ParseRunArguments(
     if (result.replay) file = options.Get("FILE");
     if (recording)
     {
-        result.input_record_path = (executable_directory / options.Get("FILE").value()).lexically_normal();
+        if (const auto output = options.Get("FILE"))
+            result.input_record_path = (executable_directory / *output).lexically_normal();
+        else
+        {
+            result.input_record_path = diagnostic_output::kRecording.Generate(executable_directory);
+            result.generated_input_record_path = true;
+        }
         file = options.Get("--config");
     }
     auto& config = result.config.emplace();
@@ -292,6 +312,14 @@ RunArguments ParseRunArguments(
     }
     RunConfigJson::ResolvePaths(config, executable_directory);
     RunConfigJson::ValidateCombination(config);
+    if (const auto& path = result.write_checkpoints_path)
+    {
+        ErrorHandling::Ensure(
+            !config.video || config.video->path != *path,
+            "--write-checkpoints conflicts with video output");
+        for (const auto& capture : config.captures)
+            ErrorHandling::Ensure(capture.path != *path, "--write-checkpoints conflicts with capture output");
+    }
     return result;
 }
 

@@ -76,6 +76,7 @@ struct Application::State
     std::optional<RunConfig> run_config_;
     std::unique_ptr<DiagnosticRunner> diagnostic_runner_;
     std::optional<std::filesystem::path> input_record_path_;
+    bool generated_input_record_path_ = false;
     std::optional<std::filesystem::path> write_checkpoints_path_;
     std::unique_ptr<DiagnosticInputRecorder> input_recorder_;
     std::unique_ptr<PerfRecorder> perf_recorder_;
@@ -453,6 +454,7 @@ void Application::RunImpl()
             if (state_->write_checkpoints_path_.has_value())
             {
                 RunConfig blessed = *state_->run_config_;
+                if (blessed.video && blessed.video->generated_path) blessed.video.reset();
                 blessed.checkpoints->expected = state_->diagnostic_runner_->GetCheckpoints();
                 Filesystem::WriteFile(
                     *state_->write_checkpoints_path_,
@@ -475,7 +477,8 @@ void Application::RunImpl()
             state_->window_->GetFramebufferSize(),
             state_->GetFixedStepNanoseconds(),
             state_->run_config_.has_value() ? state_->run_config_->application : nlohmann::json::object(),
-            state_->executable_dir_);
+            state_->executable_dir_,
+            state_->generated_input_record_path_);
     }
 }
 
@@ -500,6 +503,7 @@ void Application::RunWithArguments(RunArguments arguments)
     }
     state_->run_config_ = std::move(arguments.config);
     state_->input_record_path_ = std::move(arguments.input_record_path);
+    state_->generated_input_record_path_ = arguments.generated_input_record_path;
     state_->write_checkpoints_path_ = std::move(arguments.write_checkpoints_path);
     state_->replaying_ = arguments.replay;
     Run();

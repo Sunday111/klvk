@@ -271,16 +271,26 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         joined.config->framebuffer_size == edt::Vec2<u32>{64, 48} && joined.config->exit.frame == 2,
         "joined options lost their values");
 
+    const auto bare = parse({"--klvk", "record"});
+    const auto& destination = bare.input_record_path.value();
+    Ensure(
+        bare.generated_input_record_path && destination.parent_path() == root &&
+            destination.filename().string().starts_with("record_") && destination.extension() == ".json" &&
+            !std::filesystem::exists(destination),
+        "automatic recording did not select a free JSON beside the executable");
+
     const auto live = parse({"--size", "128", "--klvk", "record", "session.json"});
     Ensure(live.application_arguments == plain.application_arguments, "application options crossed the namespace");
-    Ensure(live.input_record_path == root / "session.json", "recording path was not executable-relative");
+    Ensure(
+        !live.generated_input_record_path && live.input_record_path == root / "session.json",
+        "recording path was not executable-relative");
     Ensure(
         live.config && live.config->presentation == klvk::Presentation::Visible && !live.config->HasExitCondition() &&
             !live.config->clock.fixed_step_ns && live.config->show_diagnostic_window,
         "interactive recording did not preserve live defaults");
 
     Write(root / "base.json", R"({"version":2,"size":[64,48],"application":{"seed":7}})");
-    const auto fixed = parse({"--klvk", "record", "session.json", "--config", "base.json", "--fps", "60"});
+    const auto fixed = parse({"--klvk", "record", "--config", "base.json", "--fps", "60"});
     Ensure(
         fixed.config && fixed.config->clock.fixed_step_ns == 16'666'667 && !fixed.config->HasExitCondition() &&
             fixed.config->framebuffer_size == edt::Vec2<u32>{64, 48} && fixed.config->application.at("seed") == 7,
@@ -296,6 +306,22 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         watch.replay && watch.config && watch.config->presentation == klvk::Presentation::Visible &&
             watch.config->clock.fixed_step_ns == 20'000'000 && watch.config->exit.frame == 3,
         "watching a recording changed its timing or hid the window");
+    const auto recordings = root / "recordings";
+    std::filesystem::create_directories(recordings);
+    std::filesystem::copy_file(root / "session.json", recordings / "demo.json");
+    const auto automatic = parse({"--klvk", "replay", "recordings/demo.json", "--video"});
+    const auto& generated = automatic.config->video.value();
+    Ensure(
+        generated.generated_path && generated.path.parent_path() == recordings &&
+            generated.path.filename().string().starts_with("replay_") && generated.path.extension() == ".mp4" &&
+            !std::filesystem::exists(generated.path),
+        "automatic replay output did not select a free MP4 beside the recording");
+    const auto named = parse({"--klvk", "replay", "recordings/demo.json", "--video=chosen.mp4"});
+    Ensure(
+        !named.config->video->generated_path && named.config->video->path == root / "chosen.mp4",
+        "explicit video filename lost precedence");
+    reject({"--klvk", "replay", "session.json", "--video="});
+    reject({"--klvk", "replay", "session.json", "--video", "--video"});
     using Device = klvk::VideoEncodingDevice;
     const auto gpu_default = [&](std::initializer_list<std::string_view> arguments)
     {
@@ -401,6 +427,7 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     Write(root / "measured.json", R"({
         "version":2,"size":[64,48],"clock":{"mode":"recorded","frame_durations_ns":[5000000]},"exit":{"frame":1}
     })");
+    reject({"--klvk", "replay", "measured.json", "--video"});
     reject({"--klvk", "replay", "measured.json", "--video", "measured.mp4"});
     reject({"--klvk", "replay", "measured.json", "--fps", "60", "--video", "measured.mp4"});
     reject({"--klvk-diagnostics", "base.json"});
@@ -408,7 +435,6 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     reject({"--klvk"});
     reject({"--klvk", "unknown"});
     reject({"--klvk", "help", "unknown"});
-    reject({"--klvk", "record"});
     reject({"--klvk", "record", "test.json", "--presentation", "hidden"});
     reject({"--klvk", "replay"});
     reject({"--klvk", "replay", "session.json", "--size", "12x18"});
@@ -439,6 +465,26 @@ void TestCommandLineParsing(const std::filesystem::path& root)
     reject({"--klvk", "run", "session.json", "--capture", "late.ppm", "--capture-frame", "4"});
     reject({"--klvk", "run", "session.json", "--seconds", "1"});
     reject({"--klvk", "run", "base.json", "--seconds", "1", "--checkpoint-every", "1"});
+    reject(
+        {"--klvk",
+         "run",
+         "session.json",
+         "--video",
+         "out.mp4",
+         "--checkpoint-every",
+         "1",
+         "--write-checkpoints",
+         "./out.mp4"});
+    reject(
+        {"--klvk",
+         "run",
+         "session.json",
+         "--capture",
+         "out.ppm",
+         "--checkpoint-every",
+         "1",
+         "--write-checkpoints",
+         "./out.ppm"});
     reject({"--klvk", "run", "session.json", "--write-checkpoints", "hashes.json"});
 }
 

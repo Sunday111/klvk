@@ -92,6 +92,19 @@ void Filesystem::InstallFileAtomically(const std::filesystem::path& source, cons
 #endif
 }
 
+bool Filesystem::TryInstallNewFileAtomically(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination)
+{
+    std::error_code error;
+    std::filesystem::create_hard_link(source, destination, error);
+    if (error == std::errc::file_exists) return false;
+    ErrorHandling::Ensure(!error, "Failed to install {} as {}: {}", source, destination, error.message());
+    std::filesystem::remove(source, error);
+    ErrorHandling::Ensure(!error, "Failed to remove temporary file {}: {}", source, error.message());
+    return true;
+}
+
 std::optional<std::filesystem::path> Filesystem::FindFirstWithExtension(
     std::filesystem::path& directory,
     const std::string_view& extension)

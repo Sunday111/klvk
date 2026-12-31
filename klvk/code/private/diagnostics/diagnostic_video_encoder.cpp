@@ -18,7 +18,6 @@ extern "C"
 #include <spdlog/spdlog.h>
 
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <condition_variable>
 #include <deque>
@@ -32,10 +31,10 @@ extern "C"
 #include <thread>
 #include <utility>
 
+#include "diagnostic_output.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/platform/os/os.hpp"
 #include "klvk/run_config.hpp"
 
 namespace klvk
@@ -235,27 +234,20 @@ public:
         if (ffmpeg_logger_ != nullptr) ffmpeg_logger_->set_level(previous_ffmpeg_logger_level_);
     }
 
-    void Initialize(
-        std::filesystem::path path,
-        u32 width,
-        u32 height,
-        u64 frame_duration_ns,
-        VideoEncoding encoding,
-        VideoEncodingDevice encoding_device,
-        u8 compression_level,
-        bool log_ffmpeg)
+    void Initialize(const VideoConfig& video, edt::Vec2<u32> size, u64 frame_duration_ns)
     {
+        const auto encoding = video.encoding;
+        const auto encoding_device = video.encoding_device;
+        const auto width = size.x();
+        const auto height = size.y();
         ffmpeg_logger_ = GetFfmpegLogger();
         previous_ffmpeg_logger_level_ = ffmpeg_logger_->level();
-        ffmpeg_logger_->set_level(log_ffmpeg ? spdlog::level::info : spdlog::level::off);
+        ffmpeg_logger_->set_level(video.log_ffmpeg ? spdlog::level::info : spdlog::level::off);
         av_log_set_callback(FfmpegLogCallback);
         ffmpeg_callback_installed_ = true;
-        output_path_ = std::move(path);
-        if (output_path_.has_parent_path()) std::filesystem::create_directories(output_path_.parent_path());
-        temporary_path_ = output_path_;
-        static std::atomic<u64> temporary_sequence = 0;
-        temporary_path_ +=
-            fmt::format(".tmp.{}.{}", os::GetProcessId(), temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+        output_ = video;
+        if (output_.path.has_parent_path()) std::filesystem::create_directories(output_.path.parent_path());
+        temporary_path_ = diagnostic_output::TemporaryPath(output_.path);
 
         EnsureAv(
             avformat_alloc_output_context2(&format_context_, nullptr, "mp4", temporary_path_.string().c_str()),
@@ -322,7 +314,7 @@ public:
             codec_context_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         }
 
-        ConfigureCompression(encoding, compression_level, *codec, *codec_context_);
+        ConfigureCompression(encoding, video.compression_level, *codec, *codec_context_);
         const int open_result = avcodec_open2(codec_context_, codec, nullptr);
         if (encoding_device == VideoEncodingDevice::Gpu)
         {
@@ -504,7 +496,10 @@ private:
         DrainPackets(true);
         EnsureAv(av_write_trailer(format_context_), "container trailer writing");
         EnsureAv(avio_closep(&format_context_->pb), "output closing");
-        Filesystem::InstallFileAtomically(temporary_path_, output_path_);
+        if (output_.generated_path)
+            diagnostic_output::kVideo.Install(temporary_path_, output_.path);
+        else
+            Filesystem::InstallFileAtomically(temporary_path_, output_.path);
         installed_ = true;
         encoding_finished_ = true;
         fmt::println(
@@ -512,7 +507,7 @@ private:
             frame_count_,
             codec_context_->width,
             codec_context_->height,
-            output_path_.string());
+            output_.path.string());
     }
 
     void RethrowWorkerError() const
@@ -547,7 +542,7 @@ private:
         }
     }
 
-    std::filesystem::path output_path_;
+    VideoConfig output_;
     std::filesystem::path temporary_path_;
     AVFormatContext* format_context_ = nullptr;
     AVCodecContext* codec_context_ = nullptr;
@@ -574,26 +569,10 @@ private:
     bool ffmpeg_callback_installed_ = false;
 };
 
-DiagnosticVideoEncoder::DiagnosticVideoEncoder(
-    std::filesystem::path path,
-    u32 width,
-    u32 height,
-    u64 frame_duration_ns,
-    VideoEncoding encoding,
-    VideoEncodingDevice encoding_device,
-    u8 compression_level,
-    bool log_ffmpeg)
+DiagnosticVideoEncoder::DiagnosticVideoEncoder(const VideoConfig& video, edt::Vec2<u32> size, u64 frame_duration_ns)
     : impl_(std::make_unique<Impl>())
 {
-    impl_->Initialize(
-        std::move(path),
-        width,
-        height,
-        frame_duration_ns,
-        encoding,
-        encoding_device,
-        compression_level,
-        log_ffmpeg);
+    impl_->Initialize(video, size, frame_duration_ns);
 }
 
 DiagnosticVideoEncoder::~DiagnosticVideoEncoder() = default;

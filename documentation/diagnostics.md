@@ -19,7 +19,7 @@ yae run klvk_painter2d_example -- --klvk run /tmp/painter-run.json
 | Command | Purpose |
 | --- | --- |
 | `run [FILE]` | Render from options, optionally starting with a JSON configuration. |
-| `record FILE` | Write an interactive session to FILE. Use `--config FILE` for initial settings. |
+| `record [FILE]` | Write an interactive session to FILE or generate a filename. Use `--config FILE` for initial settings. |
 | `replay FILE` | Watch a session or export its recorded frames. |
 | `help [COMMAND]` | Show available commands or help for one command. Each command also accepts `--help`. |
 
@@ -33,7 +33,7 @@ Application arguments and opaque `application` data follow the application's own
 | `--presentation visible\|hidden\|offscreen`, `--size WIDTHxHEIGHT` | Select the backend and framebuffer dimensions. |
 | `--fps RATE` | Fix the simulation step at the reciprocal of the rate, rounded to nanoseconds. |
 | `--frames COUNT`, `--seconds DURATION` | Choose one exit condition in frames or logical seconds. |
-| `--video FILE`, `--codec av1\|h264\|mpeg4`, `--device cpu\|gpu` | Write an MP4 with the selected encoder. |
+| `--video [FILE]`, `--codec av1\|h264\|mpeg4`, `--device cpu\|gpu` | Write an MP4 with the selected encoder. |
 | `--compression 0..10`, `--video-ui on\|off` | Set compression and whether the video includes the UI. |
 | `--capture FILE`, `--capture-frame FRAME` | Add a PPM capture to any configured captures. The default frame is 1. |
 | `--checkpoint-every COUNT`, `--write-checkpoints FILE` | Schedule periodic framebuffer hashes and optionally save the reference configuration. |
@@ -137,11 +137,16 @@ hidden mode. Keep the pointer away from a visible replay if UI hover affects app
 Record with measured timing for ordinary playback. Choose a fixed step at recording time to enable MP4 export.
 
 ```sh
+yae run klvk_falling_sand_example -- --klvk record
 yae run klvk_falling_sand_example -- --klvk record session.json
 yae run klvk_falling_sand_example -- --klvk replay session.json
 yae run klvk_falling_sand_example -- --klvk record fixed.json --fps 60
-yae run klvk_falling_sand_example -- --klvk replay fixed.json --video session.mp4
+yae run klvk_falling_sand_example -- --klvk replay fixed.json --video
 ```
+
+Omit the filename to save a random `record_<hex>.json` beside the executable. klvk retries if the name
+is taken and prints the final path when the window closes.
+Generated JSON and MP4 filenames require a filesystem that supports hard links.
 
 Recording uses a visible window, native input and dialogs. Close the window to finish. An optional
 `--config FILE` can supply initial size, clock and application data. Leave out scripted input, dialog answers,
@@ -235,6 +240,13 @@ waits for GPU completion and outstanding writes.
 ```
 
 ## Video
+
+Checkpoint references omit automatically named video outputs. Use `--video` again to export a fresh copy.
+
+With `--video` alone, klvk chooses a random `replay_<hex>.mp4` beside the recording for `replay`
+or in the executable directory for `run`. If that name is taken, klvk tries another and prints the final path
+when encoding finishes. An explicit `--video FILE.mp4` uses the supplied path, relative to the executable
+directory unless absolute.
 
 `video` records every rendered frame into an MP4 file:
 

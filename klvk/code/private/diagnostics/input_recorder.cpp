@@ -1,10 +1,14 @@
 #include "input_recorder.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cmath>
+#include <edt/functional/on_scope_leave.hpp>
 #include <optional>
 #include <utility>
 
+#include "diagnostic_output.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/events/event_listener_method.hpp"
 #include "klvk/events/event_manager.hpp"
@@ -109,7 +113,8 @@ void DiagnosticInputRecorder::Write(
     edt::Vec2<u32> framebuffer_size,
     std::optional<u64> fixed_step_ns,
     const nlohmann::json& application,
-    const std::filesystem::path& executable_directory) const
+    const std::filesystem::path& executable_directory,
+    bool generated_path) const
 {
     RunConfig config;
     // Offscreen needs no display server, so a recording replays in CI unchanged.
@@ -140,7 +145,22 @@ void DiagnosticInputRecorder::Write(
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
 
     const nlohmann::json document = RunConfigToJson(config);
-    Filesystem::WriteFile(path, klvk::AsBytes(document.dump(2) + "\n"));
+    const auto contents = document.dump(2) + "\n";
+    if (generated_path)
+    {
+        const auto temporary = diagnostic_output::TemporaryPath(path);
+        auto cleanup = edt::OnScopeLeave(
+            [&]
+            {
+                std::error_code ignored;
+                std::filesystem::remove(temporary, ignored);
+            });
+        Filesystem::WriteFile(temporary, klvk::AsBytes(contents));
+        diagnostic_output::kRecording.Install(temporary, path);
+        fmt::println("klvk: saved recording to {}", path.string());
+    }
+    else
+        Filesystem::WriteFile(path, klvk::AsBytes(contents));
 }
 
 }  // namespace klvk

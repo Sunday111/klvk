@@ -15,16 +15,8 @@ DiagnosticVideoRecorder::DiagnosticVideoRecorder(const RunConfig& config)
     ErrorHandling::Ensure(
         config.framebuffer_size.has_value() && config.clock.fixed_step_ns.has_value(),
         "Diagnostic video configuration was not validated");
-    const auto size = *config.framebuffer_size;
-    encoder_ = std::make_unique<DiagnosticVideoEncoder>(
-        config.video->path,
-        size.x(),
-        size.y(),
-        *config.clock.fixed_step_ns,
-        config.video->encoding,
-        config.video->encoding_device,
-        config.video->compression_level,
-        config.video->log_ffmpeg);
+    encoder_ =
+        std::make_unique<DiagnosticVideoEncoder>(*config.video, *config.framebuffer_size, *config.clock.fixed_step_ns);
     include_ui_ = config.video->include_ui;
 }
 

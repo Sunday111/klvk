@@ -56,7 +56,8 @@ public:
         edt::Vec2<u32> framebuffer_size,
         std::optional<u64> fixed_step_ns,
         const nlohmann::json& application,
-        const std::filesystem::path& executable_directory) const;
+        const std::filesystem::path& executable_directory,
+        bool generated_path = false) const;
 
     [[nodiscard]] size_t GetRecordedEventCount() const noexcept { return input_.size(); }
 

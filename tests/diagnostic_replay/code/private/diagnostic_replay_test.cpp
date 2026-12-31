@@ -291,6 +291,30 @@ void TestVideoRecording()
         av_packet_unref(packet);
     }
     Ensure(frame_packets == 3, "recorded video has the wrong frame count");
+
+    const std::array<std::string_view, 11>
+        automatic{"--klvk", "run", "--size", "4x4", "--fps", "60", "--frames", "1", "--video", "--codec", "mpeg4"};
+    const auto run = klvk::ParseRunArguments(automatic, root);
+    const auto& occupied = run.config->video->path;
+    Ensure(occupied.parent_path() == root, "direct video was not executable-relative");
+    klvk::DiagnosticVideoRecorder other(*run.config);
+    const auto index = other.ReserveFrame(true);
+    Ensure(index.has_value(), "automatic video did not reserve a frame");
+    other.WriteFrame(std::vector<std::byte>(4 * 4 * 4), true, *index);
+    klvk::Filesystem::WriteFile(occupied, klvk::AsBytes("already here"));
+    other.Finish();
+    Ensure(klvk::Filesystem::ReadTextFile(occupied) == "already here", "video overwrote a concurrent output");
+    size_t renamed = 0;
+    for (const auto& item : std::filesystem::directory_iterator(root))
+    {
+        if (item.path() == occupied || item.path() == config.video->path) continue;
+        Ensure(
+            item.path().filename().string().starts_with("replay_") && item.path().extension() == ".mp4" &&
+                item.file_size() > 0,
+            "unexpected output after a collision");
+        ++renamed;
+    }
+    Ensure(renamed == 1, "automatic video did not retry a collision exactly once");
 }
 
 void TestDiagnosticOutputWrites()
@@ -359,6 +383,22 @@ void TestRecordingCompletion()
     events.Emit(klvk::events::OnKey{.key = klvk::Key::W, .action = klvk::InputAction::Press});
     recorder.RecordFrameDuration(20'000'000, 0.02f);
     recorder.BeginFrame(2);
+
+    const std::string marker = "occupied";
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes(marker));
+    recorder.Write({320, 240}, 20'000'000, {{"seed", 7}}, root, true);
+    Ensure(klvk::Filesystem::ReadTextFile(path) == marker, "automatic recording overwrote an existing file");
+    size_t saved = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(root))
+    {
+        if (entry.path() == path) continue;
+        Ensure(
+            entry.path().filename().string().starts_with("record_") && entry.path().extension() == ".json" &&
+                klvk::LoadRunConfig(entry.path(), root).application.at("seed") == 7,
+            "invalid recording after a name collision");
+        ++saved;
+    }
+    Ensure(saved == 1, "expected one recording after a name collision");
 
     for (bool fixed : {false, true})
     {

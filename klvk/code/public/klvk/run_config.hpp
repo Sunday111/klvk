@@ -64,6 +64,7 @@ struct VideoConfig
     u8 compression_level = 3;
     bool include_ui = true;
     bool log_ffmpeg = true;
+    bool generated_path = false;
 };
 
 // A checkpoint is a hash of the rendered framebuffer at one frame. Recorded on
@@ -200,6 +201,7 @@ struct RunArguments
     std::vector<std::string_view> application_arguments;
     std::optional<RunConfig> config;
     std::optional<std::filesystem::path> input_record_path;
+    bool generated_input_record_path = false;
     std::optional<std::filesystem::path> write_checkpoints_path;
     std::string help;
     bool replay = false;
