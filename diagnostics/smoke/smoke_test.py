@@ -166,7 +166,7 @@ def capture(args: argparse.Namespace) -> None:
 
         print(f"\n=== {case['name']} ({case['target']}) ===", flush=True)
         command = ([str(args.bin_dir.resolve() / case["target"])] if args.bin_dir
-                   else [args.yae, "run", case["target"], "--"])
+                   else [args.yae, "run", "--project_dir", str(project_directory), case["target"], "--"])
         command.extend(["--klvk", "run", str(generated_config)])
         if args.api:
             command.extend(["--api", args.api])

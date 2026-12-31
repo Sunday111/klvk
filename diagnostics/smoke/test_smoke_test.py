@@ -129,7 +129,7 @@ class SmokeTestTests(unittest.TestCase):
             )
 
             def render(command: list[str], *, cwd: Path, check: bool) -> None:
-                self.assertEqual(command[:-1], ["yae", "run", "target", "--", "--klvk", "run"])
+                self.assertEqual(command[:-1], ["yae", "run", "--project_dir", str(root), "target", "--", "--klvk", "run"])
                 self.assertEqual(cwd, root)
                 self.assertTrue(check)
                 config = Path(command[-1])
@@ -171,9 +171,9 @@ class SmokeTestTests(unittest.TestCase):
                 ])
 
                 def render(command: list[str], *, cwd: Path, check: bool) -> None:
-                    self.assertEqual(command[3:6], ["--", "--klvk", "run"])
-                    self.assertEqual(command[7:], ["--api", api])
-                    for capture in smoke_test.load_json(Path(command[6]))["captures"]:
+                    self.assertEqual(command[5:8], ["--", "--klvk", "run"])
+                    self.assertEqual(command[9:], ["--api", api])
+                    for capture in smoke_test.load_json(Path(command[8]))["captures"]:
                         write_ppm(Path(capture["path"]), 1, 1, bytes(3))
 
                 with patch.object(smoke_test, "git_output", return_value=""), patch.object(

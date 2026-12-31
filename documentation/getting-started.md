@@ -98,6 +98,8 @@ Run YAE from the consumer project in your [YAE workspace](https://github.com/Sun
 The klvk sources used by that project live in `deps/klvk` under the workspace root.
 
 ```sh
+yae lock
+yae workspace sync
 yae build my_application
 yae run my_application
 ```
