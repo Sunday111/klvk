@@ -8,6 +8,11 @@ using edt::Vec2f;
 struct Rect
 {
     Vec2f position{}, size{};
+    [[nodiscard]] bool Contains(Vec2f point) const
+    {
+        auto offset = point - position;
+        return offset.x() >= 0 && offset.y() >= 0 && offset.x() < size.x() && offset.y() < size.y();
+    }
 };
 struct Color
 {

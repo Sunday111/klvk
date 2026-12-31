@@ -22,6 +22,7 @@ public:
     ~DiagnosticWindow();
 
     void Draw(kiki::Context& ui, bool replaying);
+    void DrawContents(kiki::Context& ui, bool replaying);
 
 private:
     struct ExportJob;

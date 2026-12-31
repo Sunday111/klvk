@@ -19,11 +19,6 @@ IdType Hash(View label, IdType h = seed)
     for (char c : label) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
     return h;
 }
-bool Contains(Rect r, Vec2f p)
-{
-    auto v = p - r.position;
-    return v.x() >= 0 && v.y() >= 0 && v.x() < r.size.x() && v.y() < r.size.y();
-}
 Rect Clip(Rect a, Rect b)
 {
     Rect c;
@@ -34,14 +29,27 @@ Rect Clip(Rect a, Rect b)
     }
     return c;
 }
+enum class Layer
+{
+    Fixed,
+    Floating,
+    Modal
+};
 struct Panel
 {
+    Layer layer = Layer::Floating;
     Rect area{};
     float title_height{};
     Vec2f scroll{}, overflow{};
     bool collapsed = false, save = true, visible = false;
     size_t begin{}, end{};
     bool autosize{};
+    bool Hit(Vec2f point) const
+    {
+        Rect bounds = area;
+        if (collapsed) bounds.size.y() = title_height;
+        return visible && bounds.Contains(point);
+    }
 };
 struct Layout
 {
@@ -109,7 +117,8 @@ struct Context::State
     };
     std::vector<WheelTarget> wheel_targets;
     IdType wheel_child{};
-    bool chrome{}, activation_consumed{};
+    bool chrome{}, activation_consumed{}, over_overlay{};
+    std::array<bool, static_cast<size_t>(ButtonId::Count)> overlay_drag{};
     IdType modal{}, current{}, top{}, active{}, focus{}, pressed{}, released{};
     bool hovered{}, typing{}, consumed{}, mouse_capture{}, focus_seen{}, active_seen{};
     std::vector<bool> disabled{false};
@@ -123,7 +132,11 @@ struct Context::State
     {
         auto it = std::find(order.begin(), order.end(), id);
         if (it != order.end()) order.erase(it);
-        order.push_back(id);
+        // Hit testing and painting both follow this back-to-front order.
+        const auto layer = panels.at(id).layer;
+        auto above =
+            std::find_if(order.begin(), order.end(), [&](IdType other) { return panels.at(other).layer > layer; });
+        order.insert(above, id);
     }
 };
 Context::Context() : s(std::make_unique<State>()) {}
@@ -143,14 +156,25 @@ void Context::Move(Vec2f p)
     s->mouse_capture = false;
     for (auto id : s->order)
     {
-        auto& w = s->panels.at(id);
-        auto r = w.area;
-        if (w.collapsed) r.size.y() = w.title_height;
-        if (w.visible && Contains(r, p)) s->mouse_capture = true;
+        if (s->panels.at(id).Hit(p)) s->mouse_capture = true;
     }
 }
 void Context::Mouse(ButtonId b, bool down)
 {
+    if (b >= ButtonId::Count) return;
+    if (down && !MouseDown(b))
+    {
+        // Motion later in the same frame must not change ownership of this drag.
+        s->overlay_drag[static_cast<size_t>(b)] =
+            s->modal || std::ranges::any_of(
+                            s->order,
+                            [&](IdType id)
+                            {
+                                const auto& panel = s->panels.at(id);
+                                return panel.layer != Layer::Fixed && panel.Hit(s->pos);
+                            });
+    }
+    if (!down) s->overlay_drag[static_cast<size_t>(b)] = false;
     s->mouse.Set(b, down);
     if (b == ButtonId::Left) (down ? s->click : s->release) = s->pos;
 }
@@ -198,6 +222,7 @@ void Context::LoseFocus()
     s->pending_edits.clear();
     s->keys = {};
     s->mouse = {};
+    s->overlay_drag = {};
     s->pending_chars.clear();
     s->pending_wheel = {};
     s->focus = s->active = 0;
@@ -278,6 +303,10 @@ bool Context::WantsMouse() const
 {
     return s->mouse_capture || s->modal || s->active;
 }
+bool Context::OverlayCapturesMouse() const
+{
+    return s->modal || s->over_overlay || std::ranges::any_of(s->overlay_drag, std::identity{});
+}
 bool Context::WantsKeyboard() const
 {
     return s->modal || s->typing || s->active ||
@@ -357,15 +386,14 @@ void Context::BeginFrame(Vec2f size, float dt)
     for (auto id : s->order)
     {
         auto& p = s->panels.at(id);
-        Rect bounds = p.area;
-        if (p.collapsed) bounds.size.y() = p.title_height;
-        if (p.visible && Contains(bounds, MouseClicked(ButtonId::Left) ? s->click : s->pos)) s->top = id;
+        if (p.Hit(MouseClicked(ButtonId::Left) ? s->click : s->pos)) s->top = id;
         p.visible = false;
     }
+    s->over_overlay = s->modal || (s->top && s->panels.at(s->top).layer != Layer::Fixed);
     if (s->modal) s->top = s->modal;
     s->wheel_child = 0;
     for (auto& target : s->wheel_targets)
-        if (target.window == s->top && Contains(target.area, s->pos)) s->wheel_child = target.child;
+        if (target.window == s->top && target.area.Contains(s->pos)) s->wheel_child = target.child;
     s->wheel_targets.clear();
     s->mouse_capture = s->top || s->active;
     if (MouseClicked(ButtonId::Left))
@@ -480,8 +508,8 @@ bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
         auto area = Clip(r, s->layout.clip);
         if (area.size.x() <= 0 || area.size.y() <= 0) continue;
         clipped = false;
-        s->hovered |= eligible && Contains(area, s->pos);
-        clicked |= eligible && MouseClicked(ButtonId::Left) && Contains(area, s->click);
+        s->hovered |= eligible && area.Contains(s->pos);
+        clicked |= eligible && MouseClicked(ButtonId::Left) && area.Contains(s->click);
     }
     if (s->disabled.back() || (s->modal && s->current != s->modal) || (clipped && !Held(id)))
     {
@@ -598,15 +626,17 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     s->ids.push_back(id);
     auto [it, created] = s->panels.try_emplace(id);
     Panel& p = it->second;
-    if (created)
+    const auto layer = id == s->modal ? Layer::Modal : options.fixed ? Layer::Fixed : Layer::Floating;
+    if (created || options.reset || p.layer != layer)
     {
+        p.layer = layer;
         s->Raise(id);
-        p.collapsed = options.collapsed;
     }
-    if (created || options.fixed)
+    if (created || options.reset) p.collapsed = options.collapsed;
+    if (created || options.reset || options.fixed)
     {
         p.area.position = options.position;
-        if (!options.autosize || created)
+        if (!options.autosize || created || options.reset)
             p.area.size = options.size;
         else
             p.area.size.x() = options.size.x();
@@ -630,34 +660,44 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     l.panel = &p;
     l.clip = {{}, s->size};
     p.title_height = h;
-    Rect box = r;
-    if (p.collapsed) box.size.y() = h;
-    if (Contains(box, s->pos)) s->mouse_capture = true;
-    Fill(box, Get(style::Panel));
     s->chrome = true;
+    Rect bar{r.position, {r.size.x(), h}};
+    Rect close{bar.position + Vec2f{bar.size.x() - h, 0}, {h, h}};
+    Rect toggle{bar.position, {h, h}};
+    Rect title = bar;
+    title.position.x() += h;
+    title.size.x() -= open ? 2 * h : h;
     if (options.title)
     {
-        Rect bar{r.position, {r.size.x(), h}};
-        Fill(bar, Get(style::Bar));
-        if (open)
-        {
-            Rect close{bar.position + Vec2f{bar.size.x() - h, 0}, {h, h}};
-            if (Interact(Id("#close"), close)) *open = false;
-            Label(close, "x");
-            bar.size.x() -= h;
-        }
-        Rect toggle{bar.position, {h, h}};
+        if (open && Interact(Id("#close"), close)) *open = false;
         if (Interact(Id("#collapse"), toggle)) p.collapsed = !p.collapsed;
-        Chevron(*this, toggle, !p.collapsed);
-        bar.position.x() += h;
-        bar.size.x() -= h;
-        Label(bar, Visible(name), Get(style::Text));
         if (!options.fixed)
         {
-            Interact(drag, bar);
+            Interact(drag, title);
             if (Pressed(drag)) s->offset = s->click - r.position;
             if (Hovered() && MouseDoubleClicked(ButtonId::Left)) p.collapsed = !p.collapsed;
         }
+    }
+    if (layer == Layer::Modal) p.collapsed = false;
+    Rect box = r;
+    if (p.collapsed) box.size.y() = h;
+    if (box.Contains(s->pos))
+    {
+        s->mouse_capture = true;
+        if (layer != Layer::Fixed) s->over_overlay = true;
+    }
+    if (layer != Layer::Fixed)
+    {
+        const float depth = Pixels(style::WindowShadowSize);
+        if (depth > 0) Fill({box.position + Vec2f{depth * .5f, depth}, box.size}, Get(style::WindowShadow));
+    }
+    Fill(box, Get(style::Panel));
+    if (options.title)
+    {
+        Fill(bar, Get(style::Bar));
+        if (open) Label(close, "x");
+        Chevron(*this, toggle, !p.collapsed);
+        Label(title, Visible(name), Get(style::Text));
     }
     if (!p.collapsed && !options.fixed && !options.autosize)
     {
@@ -667,9 +707,10 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         if (Pressed(resize)) s->offset = s->click - r.size;
         Fill(corner, Hovered() ? Get(style::Accent) : Get(style::Field));
     }
+    if (layer != Layer::Fixed) Border(box, Get(style::WindowBorder), Pixels(style::WindowBorderWidth));
     Vec2f inset{pad, pad + (options.title ? h : 0.f)};
     l.clip = Clip(l.clip, {r.position + inset, r.size - inset - Vec2f{pad, pad}});
-    if (!s->wheel_child && !p.collapsed && s->Eligible() && Contains(l.clip, s->pos) && !KeyDown(Key::LeftCtrl) &&
+    if (!s->wheel_child && !p.collapsed && s->Eligible() && l.clip.Contains(s->pos) && !KeyDown(Key::LeftCtrl) &&
         !KeyDown(Key::RightCtrl))
         p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * h * 3, 0.f, p.overflow.y());
     if (!p.collapsed && p.overflow.y() > 0 && l.clip.size.y() > 0)
@@ -781,7 +822,7 @@ Rect Context::Place(Vec2f size)
     l.occupied = std::max(l.occupied, l.cursor.y() + size.y());
     l.bottom.y() = std::max(l.bottom.y(), l.cursor.y() + size.y() + Pixels(style::RowGap));
     l.cursor = {l.origin.x(), l.bottom.y()};
-    s->hovered = s->Eligible() && Contains(Clip(l.last, l.clip), s->pos);
+    s->hovered = s->Eligible() && Clip(l.last, l.clip).Contains(s->pos);
     return l.last;
 }
 Rect Context::Item(View)
@@ -810,6 +851,32 @@ void Context::Text(View text, Color color)
         if (pos == View::npos) break;
         text.remove_prefix(pos + 1);
     } while (!text.empty());
+}
+void Context::WrappedText(View text)
+{
+    const float width = ItemWidth() - 2 * Pixels(style::LabelPadding);
+    while (!text.empty())
+    {
+        size_t end = 0, space = View::npos;
+        float used = 0;
+        while (end < text.size() && text[end] != '\n' && text[end] != '\r')
+        {
+            if (end && (text[end] == ' ' || text[end] == '\t')) space = end;
+            const auto next = detail::Next(text, end);
+            used += Measure(text.substr(end, next - end)).x();
+            if (end && used > width)
+            {
+                if (space != View::npos) end = space;
+                break;
+            }
+            end = next;
+        }
+        Text(text.substr(0, end));
+        text.remove_prefix(end);
+        while (text.starts_with(' ') || text.starts_with('\t')) text.remove_prefix(1);
+        if (text.starts_with('\r')) text.remove_prefix(1);
+        if (text.starts_with('\n')) text.remove_prefix(1);
+    }
 }
 void Context::Separator()
 {
@@ -925,8 +992,6 @@ bool Context::BeginModal(View label)
     BeginWindow(
         label,
         {.position = (Size() - extent) * .5f, .size = extent, .fixed = true, .autosize = true, .save = false});
-    s->Raise(s->modal);
-    s->Current().collapsed = false;
     if (!s->focus) Focus(Id("Cancel"));
     return true;
 }
@@ -997,7 +1062,7 @@ void Context::BeginChild(View name, Vec2f size)
     l.panel = &p;
     l.clip = Clip(r, l.clip);
     if (p.overflow.y() > 0) s->wheel_targets.push_back({s->current, s->ids.back(), l.clip});
-    if (s->wheel_child == s->ids.back() && s->Eligible() && Contains(l.clip, s->pos))
+    if (s->wheel_child == s->ids.back() && s->Eligible() && l.clip.Contains(s->pos))
         p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * LineHeight() * 3, 0.f, p.overflow.y());
     l.origin = l.bottom = l.cursor = r.position - p.scroll;
     l.occupied = l.origin.y();

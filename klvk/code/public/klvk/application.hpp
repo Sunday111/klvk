@@ -59,6 +59,11 @@ public:
     [[nodiscard]] const kiki::Context& GetUi() const;
     [[nodiscard]] KikiRenderer& GetUiRenderer();
 
+    // After Initialize, opt out of the floating window and draw its contents in a host panel.
+    // Returns false when the run configuration disables diagnostics.
+    [[nodiscard]] bool EmbedDiagnostics();
+    void DrawDiagnostics();
+
     Window& GetWindow();
     [[nodiscard]] const Window& GetWindow() const;
 

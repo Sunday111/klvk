@@ -41,27 +41,6 @@ namespace
     return "Unknown";
 }
 
-void DrawWrappedText(kiki::Context& ui, std::string_view text)
-{
-    const float width = ui.Available().x();
-    while (!text.empty())
-    {
-        size_t end = 0;
-        float used = 0.f;
-        while (end < text.size() && text[end] != '\n')
-        {
-            size_t next = end + 1;
-            while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xc0) == 0x80) ++next;
-            used += ui.Measure(text.substr(end, next - end)).x();
-            if (end != 0 && used > width) break;
-            end = next;
-        }
-        ui.Text(text.substr(0, end));
-        text.remove_prefix(end);
-        if (text.starts_with('\n')) text.remove_prefix(1);
-    }
-}
-
 [[nodiscard]] std::filesystem::path SpeedscopePath(const PerfRecorder::Capture& capture)
 {
     std::filesystem::path result = capture.data_path;
@@ -139,16 +118,20 @@ DiagnosticWindow::ExportJob* DiagnosticWindow::FindExport(const std::filesystem:
 
 void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
 {
-    perf_recorder_.Update();
-
     const edt::Vec2f position{20.f, std::clamp(ui.Size().y() - 60.f, 0.f, 460.f)};
     const bool expanded = ui.BeginWindow("klvk Diagnostics", {.position = position, .collapsed = true});
-    if (expanded && ui.Header("CPU profiler", true))
+    if (expanded) DrawContents(ui, replaying);
+    ui.EndWindow();
+}
+
+void DiagnosticWindow::DrawContents(kiki::Context& ui, bool replaying)
+{
+    if (ui.Header("CPU profiler", true))
     {
         ui.BeginDisabled(replaying);
         if (!perf_recorder_.IsAvailable())
         {
-            DrawWrappedText(ui, perf_recorder_.GetLastError());
+            ui.WrappedText(perf_recorder_.GetLastError());
         }
         else
         {
@@ -180,7 +163,7 @@ void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
 
             ui.Text("Output directory:");
             const std::string output = perf_recorder_.GetOutputDirectory().string();
-            DrawWrappedText(ui, output);
+            ui.WrappedText(output);
             if (ui.Button("Copy output path")) ui.SetClipboard(output);
 
             bool export_running = false;
@@ -212,7 +195,7 @@ void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
                             ui.EndDisabled();
                             if (!speedscope_exporter_.IsAvailable())
                             {
-                                DrawWrappedText(ui, speedscope_exporter_.GetUnavailableReason());
+                                ui.WrappedText(speedscope_exporter_.GetUnavailableReason());
                             }
                         }
                         else if (!export_job->finished.load(std::memory_order_acquire))
@@ -241,7 +224,7 @@ void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
                             }
                             else
                             {
-                                DrawWrappedText(ui, export_job->result.error);
+                                ui.WrappedText(export_job->result.error);
                             }
                             ui.BeginDisabled(export_running);
                             if (ui.Button("Retry export"))
@@ -251,7 +234,7 @@ void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
                             ui.EndDisabled();
                         }
                     }
-                    if (!capture.error.empty()) DrawWrappedText(ui, capture.error);
+                    if (!capture.error.empty()) ui.WrappedText(capture.error);
                     ui.PopId();
                 }
             }
@@ -259,12 +242,11 @@ void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
             if (!perf_recorder_.GetLastError().empty())
             {
                 ui.Separator();
-                DrawWrappedText(ui, perf_recorder_.GetLastError());
+                ui.WrappedText(perf_recorder_.GetLastError());
             }
         }
         ui.EndDisabled();
     }
-    ui.EndWindow();
 }
 
 }  // namespace klvk

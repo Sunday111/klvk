@@ -115,6 +115,10 @@ inline bool Fraction(const float& value)
 }
 
 inline const StyleKey<Color> Panel{{32, 35, 43, 250}, StyleImpact::Paint};
+inline const StyleKey<Color> WindowBorder{{117, 145, 171}, StyleImpact::Paint};
+inline const StyleKey<Color> WindowShadow{{0, 0, 0, 104}, StyleImpact::Paint};
+inline const StyleKey<float> WindowBorderWidth{1.f, StyleImpact::Paint, NonNegative};
+inline const StyleKey<float> WindowShadowSize{6.f, StyleImpact::Paint, NonNegative};
 inline const StyleKey<Color> Bar{{41, 46, 57}, StyleImpact::Paint};
 inline const StyleKey<Color> Field{{49, 55, 67}, StyleImpact::Paint};
 inline const StyleKey<Color> Hover{{65, 75, 91}, StyleImpact::Paint};

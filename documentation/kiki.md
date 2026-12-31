@@ -89,6 +89,50 @@ a button whose caption changes while its identity stays the same.
 The klvk helpers `SimpleTypeWidget` and `TransformWidget` compose controls for reflected values and transforms.
 Their first argument is a reference to the context.
 
+## Window ordering and diagnostics
+
+Use `WindowOptions::fixed` for the background panes of a workspace. Floating windows stay above them,
+and modals stay above both. A click raises a window within its own layer. Pointer targeting and painting
+use the same ordering. A floating window's shadow is decorative and does not intercept input.
+
+The default style exposes `palette.window_border`, `palette.window_shadow`, `metrics.window_border_width`
+and `metrics.window_shadow_size` for floating windows and modals. Set either metric to zero to suppress
+that decoration.
+
+Applications get the floating klvk diagnostics window by default. A host with its own panels can call
+`EmbedDiagnostics()` after `klvk::Application::Initialize()`. If it returns true, register a panel that calls
+`DrawDiagnostics()` inside the host's Kiki window. Call it only when the panel is visible. The recorder
+continues processing when another tab is selected. Scripted runs control availability with
+`show_diagnostic_window`.
+
+## Docking
+
+Keep a `kiki::DockSpace` from `<kiki/dock_space.hpp>` alive across frames. Give each workspace a distinct ID.
+Register panels once before restoring a layout. The callback runs for every visible panel. Draw the
+application viewport in the returned centre rectangle.
+
+```cpp
+kiki::DockSpace workspace{"tools"};
+workspace.Register("Objects", kiki::Dock::Left);
+workspace.Register("Properties", kiki::Dock::Right);
+workspace.Register("Log", kiki::Dock::Bottom);
+
+// During a frame
+auto viewport = workspace.Draw(ui, {{}, ui.Size()}, [&](std::string_view name) {
+    if (name == "Log") ui.WrappedText("Waiting for events");
+    else ui.Text(name);
+});
+```
+
+Drag a tab to another dock or into the centre to float it. Drag a floating title bar to reposition the window.
+The close button returns the panel to its home dock. Call `Reset()` outside the draw callback to restore defaults.
+Use `OverlayCapturesMouse()` to exclude floating windows, modals and their drags from a fixed viewport's input.
+Use `WantsMouse()` when all windows should consume pointer input.
+
+When `TakeLayoutChange()` returns true after drawing, persist `SaveLayout()` in the application's settings.
+Pass the stored text to `LoadLayout()` during setup. Panel titles identify saved tabs. The loader skips missing
+panels and returns false on malformed data without changing the current layout.
+
 ## Styles
 
 Every klvk application loads [`content/kiki/style.json`](../klvk/content/kiki/style.json) from the

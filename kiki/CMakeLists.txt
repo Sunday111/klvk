@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/dock_space.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/edit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/markdown.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/markdown_document.cpp
@@ -11,6 +12,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/text_edit.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/tree.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/kiki/dock_space.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/kiki/draw.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/kiki/input.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/kiki/markdown.hpp

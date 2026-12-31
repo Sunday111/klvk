@@ -14,6 +14,10 @@ KikiStyleSchema::KikiStyleSchema()
     namespace style = kiki::style;
     Bind("palette.panel", style::Panel);
     Bind("palette.bar", style::Bar);
+    Bind("palette.window_border", style::WindowBorder);
+    Bind("palette.window_shadow", style::WindowShadow);
+    Bind("metrics.window_border_width", style::WindowBorderWidth);
+    Bind("metrics.window_shadow_size", style::WindowShadowSize);
     Bind("palette.field", style::Field);
     Bind("palette.hover", style::Hover);
     Bind("palette.accent", style::Accent);

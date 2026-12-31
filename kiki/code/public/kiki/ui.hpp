@@ -23,7 +23,10 @@ struct EditEvent;
 struct WindowOptions
 {
     Vec2f position{20, 20}, size{340, 400}, minimum{80, 50};
+    // Fixed panes stay below floating windows. Modals always take precedence.
     bool fixed = false, collapsed = false, title = true, autosize = false, save = true;
+    // Reapply the supplied placement and collapse state to an existing window.
+    bool reset = false;
 };
 inline std::string_view Visible(std::string_view name)
 {
@@ -106,6 +109,8 @@ public:
     void EndWindow();
     void Text(View);
     void Text(View, Color);
+    // Wrap at spaces and tabs, splitting long runs only between UTF-8 code points.
+    void WrappedText(View);
     void Separator();
     void SameLine();
     void Space(float);
@@ -161,6 +166,8 @@ public:
     void EndModal();
     bool HasModal() const;
     bool WantsMouse() const;
+    // Floating and modal windows block the workspace beneath them, including drags begun over them.
+    bool OverlayCapturesMouse() const;
     bool WantsKeyboard() const;
     bool WantsText() const;
     bool IsActive() const;
