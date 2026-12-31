@@ -1184,6 +1184,11 @@ float Application::GetFramerate() const
     return state_->frame_clock_.GetFramerate();
 }
 
+u64 Application::GetLastFrameDurationNanoseconds() const noexcept
+{
+    return state_->frame_clock_.GetLastFrameDurationNanoseconds();
+}
+
 float Application::GetLastFrameDurationSeconds() const
 {
     return state_->frame_clock_.GetLastFrameDurationSeconds();

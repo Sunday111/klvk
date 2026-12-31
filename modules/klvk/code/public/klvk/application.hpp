@@ -123,6 +123,7 @@ public:
 
     // Duration of the previous tick (in seconds)
     [[nodiscard]] float GetLastFrameDurationSeconds() const;
+    [[nodiscard]] u64 GetLastFrameDurationNanoseconds() const noexcept;
 
     void SetTargetFramerate(std::optional<float> framerate);
     void SetSwapchainPresentMode(SwapchainPresentMode present_mode);
