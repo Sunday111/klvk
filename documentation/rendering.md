@@ -10,7 +10,7 @@ Both APIs are enabled by default. To ship an OpenGL-only application, add this t
 }
 ```
 
-For Vulkan alone set `KLVK_ENABLE_OPENGL` to `false` instead. Disabling both is an error. A project setting takes precedence over the CMake cache. Disabling Vulkan here also skips fetching Vulkan-Headers, Vulkan-Hpp and VulkanMemoryAllocator. Vulkan-only tests are omitted. CUDA Verlet requires Vulkan.
+For Vulkan alone set `KLVK_ENABLE_OPENGL` to `false` instead. Disabling both is an error. A project setting takes precedence over the CMake cache. Disabling Vulkan here also skips fetching Vulkan-Headers, Vulkan-Hpp and VulkanMemoryAllocator. Vulkan-only tests are omitted.
 
 For local experiments, leave the project defaults in place and use separate CMake caches.
 
