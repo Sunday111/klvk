@@ -1,50 +1,80 @@
 cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_clock.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_clock.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_pacing.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_pacing.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/camera/camera_3d.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_clock.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_clock.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_pacing.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_pacing.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_framebuffer_readback.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_framebuffer_readback.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_output.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_video_encoder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_video_encoder.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_video_recorder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_video_recorder.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/config/diagnostic_run_config.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/config/diagnostic_run_config_json.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/config/diagnostic_run_config_json.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/config/diagnostic_run_config_json_validation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/config/diagnostic_run_config_json_writer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_events.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_framebuffer_readback.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_framebuffer_readback.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_input_player.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_input_player.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_output.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_replay_scheduler.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_replay_scheduler.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_run_config.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_run_config_json.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_run_config_json.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_run_config_json_validation.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_run_config_json_writer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_runner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_runner.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_video_encoder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_video_encoder.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_video_recorder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_video_recorder.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_window.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_window.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/input_recorder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/input_recorder.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/perf_process.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/perf_process.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/perf_recorder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/speedscope_exporter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/profiling/perf_process.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/profiling/perf_process.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/profiling/perf_recorder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/profiling/speedscope_exporter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/diagnostic_input_player.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/diagnostic_input_player.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/diagnostic_replay_scheduler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/diagnostic_replay_scheduler.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/input_recorder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/replay/input_recorder.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/events/event_manager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/filesystem/filesystem.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/opengl/context.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/opengl/context.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/opengl/shader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/compute.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/graphics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/graphics_state.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/native.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/pipeline.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/render_target.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/resources.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_coordinator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_coordinator.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_hash.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_manager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_store.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_store.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_config.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_config.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_interface.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_interface_json.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_interface_json.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_reflection_json.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_reflection_json.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_stages.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/slang_shader_compiler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/slang_shader_compiler.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/depth_stencil_format.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/descriptor_sets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/device_context.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/glfw_surface.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/gpu_buffer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/graphics_pipeline_builder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/offscreen_render_target.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/pipeline_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/swapchain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/texture.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/vma_usage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/vulkan/vulkan_common.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/json/json_reader.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/gl_quads.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/quads.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/renderer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/style.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/mesh/procedural_mesh_generator.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/context.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/context.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/shader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/file_dialog_desktop_helper.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/glfw/glfw_state.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/glfw/glfw_state.hpp
@@ -52,53 +82,23 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/input_mapping.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/input_mapping.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/os/os.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/camera/camera_3d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/curve_renderer_2d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/instanced_sprite_renderer_2d.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/compute.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/graphics.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/graphics_state.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/native.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/pipeline.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/render_target.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/resources.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_coordinator.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_coordinator.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_hash.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_manager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_store.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_store.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_config.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_config.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_interface.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_interface_json.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_interface_json.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_reflection_json.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_reflection_json.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_stages.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/slang_shader_compiler.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/slang_shader_compiler.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/text/font_face.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/text/glyph_atlas.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/texture/procedural_texture_generator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/mesh/procedural_mesh_generator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/text/font_face.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/text/glyph_atlas.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/texture/procedural_texture_generator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/timing/timer_duration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/timing/timer_manager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/kiki/gl_quads.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/kiki/quads.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/kiki/renderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/kiki/style.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/registered_ui_texture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/texture_viewer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/transform_widget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/type_id_widget.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/depth_stencil_format.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/descriptor_sets.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/device_context.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/glfw_surface.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/gpu_buffer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/graphics_pipeline_builder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/offscreen_render_target.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/pipeline_layout.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/swapchain.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/texture.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/vma_usage.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/vulkan_common.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/application.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/camera/camera_2d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/camera/camera_3d.hpp

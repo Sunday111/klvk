@@ -7,7 +7,7 @@
 #include <optional>
 #include <utility>
 
-#include "diagnostic_output.hpp"
+#include "diagnostics/capture/diagnostic_output.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/events/event_listener_method.hpp"
 #include "klvk/events/event_manager.hpp"

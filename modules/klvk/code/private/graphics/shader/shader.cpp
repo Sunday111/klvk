@@ -7,12 +7,12 @@
 #include <limits>
 #include <utility>
 
+#include "graphics/shader/shader_config.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
-#include "shader/shader_config.hpp"
 
 namespace klvk
 {

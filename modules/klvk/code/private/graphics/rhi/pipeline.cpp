@@ -2,11 +2,11 @@
 #include <stdexcept>
 #include <utility>
 
+#include "graphics/shader/shader_config.hpp"
 #include "graphics_state.hpp"
 #include "klvk/opengl/shader.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "shader/shader_config.hpp"
 
 namespace klvk::rhi
 {

@@ -1,4 +1,5 @@
 {
     "ModuleType": "Executable",
-    "Dependencies": {"Public": ["klvk"]}
+    "Dependencies": {"Public": ["klvk"]},
+    "ExtraCMakeFiles": ["private_headers"]
 }

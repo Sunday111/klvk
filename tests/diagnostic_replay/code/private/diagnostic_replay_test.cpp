@@ -21,11 +21,11 @@ extern "C"
 #include <string_view>
 #include <vector>
 
-#include "application_frame_clock.hpp"
+#include "application/application_frame_clock.hpp"
 #include "diagnostic_test_support.hpp"
-#include "diagnostics/diagnostic_replay_scheduler.hpp"
-#include "diagnostics/diagnostic_video_recorder.hpp"
-#include "diagnostics/input_recorder.hpp"
+#include "diagnostics/capture/diagnostic_video_recorder.hpp"
+#include "diagnostics/replay/diagnostic_replay_scheduler.hpp"
+#include "diagnostics/replay/input_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
 #include "klvk/events/application_events.hpp"
 #include "klvk/events/event_listener.hpp"

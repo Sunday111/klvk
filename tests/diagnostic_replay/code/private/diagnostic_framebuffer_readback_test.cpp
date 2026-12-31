@@ -1,4 +1,4 @@
-#include "diagnostics/diagnostic_framebuffer_readback.hpp"
+#include "diagnostics/capture/diagnostic_framebuffer_readback.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "diagnostic_test_support.hpp"
-#include "diagnostics/diagnostic_video_recorder.hpp"
+#include "diagnostics/capture/diagnostic_video_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/image/image_decoder.hpp"

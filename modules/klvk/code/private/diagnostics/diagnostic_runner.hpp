@@ -5,10 +5,10 @@
 #include <optional>
 #include <vector>
 
-#include "diagnostic_framebuffer_readback.hpp"
-#include "diagnostic_input_player.hpp"
-#include "diagnostic_replay_scheduler.hpp"
-#include "diagnostic_video_recorder.hpp"
+#include "diagnostics/capture/diagnostic_framebuffer_readback.hpp"
+#include "diagnostics/capture/diagnostic_video_recorder.hpp"
+#include "diagnostics/replay/diagnostic_input_player.hpp"
+#include "diagnostics/replay/diagnostic_replay_scheduler.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/run_config.hpp"
 #include "klvk/timing/timer_manager.hpp"

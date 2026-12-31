@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-#include "diagnostic_events.hpp"
+#include "diagnostics/diagnostic_events.hpp"
 #include "klvk/events/event_listener_interface.hpp"
 #include "klvk/events/event_manager.hpp"
 #include "klvk/run_config.hpp"
