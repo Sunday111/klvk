@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "kiki/dock_space.hpp"
 #include "kiki/ui.hpp"
 
 void TestTree();
@@ -47,6 +48,175 @@ struct Scene
         return ui.EndFrame();
     }
 };
+
+void TestDockSpace()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    kiki::DockSpace first("project"), second("preview");
+    for (auto* space : {&first, &second})
+    {
+        space->Register("Assets", kiki::Dock::Left);
+        space->Register("Log", kiki::Dock::Bottom);
+    }
+    auto frame = [&]
+    {
+        ui.BeginFrame({800, 600}, 1.f / 60.f);
+        auto draw = [&](std::string_view name)
+        {
+            ui.Text(name == "Assets" ? "Files" : "Entries");
+        };
+        first.Draw(ui, {{}, {400, 600}}, draw);
+        second.Draw(ui, {{400, 0}, {400, 600}}, draw);
+        return ui.EndFrame();
+    };
+    ui.BeginFrame({800, 600}, 1.f / 60.f);
+    auto root = ui.Id("root");
+    bool rejected = false;
+    try
+    {
+        first.Draw(ui, {{}, {400, 600}}, [&](std::string_view) { first.Register("New", kiki::Dock::Left); });
+    }
+    catch (const std::logic_error&)
+    {
+        rejected = true;
+    }
+    Check(rejected && root == ui.Id("root"), "throwing panel corrupted window scopes");
+    ui.EndFrame();
+    auto list = frame();
+    Check(std::ranges::count(list, "Files", &kiki::Draw::text) == 2, "dock spaces shared pane IDs");
+    const auto before_drag = first.SaveLayout();
+    ui.Move({15, 15});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    ui.Move({220, 200});
+    ui.LoseFocus();
+    frame();
+    Check(!first.TakeLayoutChange() && first.SaveLayout() == before_drag, "focus loss committed a drag");
+    Check(
+        first.LoadLayout("layout1 .2 .24 .24\n\"Log\" Float 0 120 130 230 180\n\"Missing\" Left 0 1 1 80 80"),
+        "legacy layout rejected");
+    auto saved = first.SaveLayout();
+    Check(!first.LoadLayout("layout1 .2 .24 .24\n\"Log\" Left 1 1 1 -2 80"), "bad size accepted");
+    Check(first.SaveLayout() == saved, "broken layout mutated workspace");
+    ui.Move({150, 210});
+    frame();
+    Check(ui.OverlayCapturesMouse(), "new floating window did not capture mouse");
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    ui.Move({700, 300});
+    frame();
+    Check(ui.OverlayCapturesMouse(), "pointer drag leaked through overlay");
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(!ui.OverlayCapturesMouse(), "overlay captured pointer after release");
+
+    for (auto button : {ButtonId::Right, ButtonId::Middle})
+    {
+        ui.Move({150, 210});
+        ui.Mouse(button, true);
+        ui.Move({700, 300});
+        frame();
+        Check(ui.OverlayCapturesMouse(), "same-frame motion changed drag owner");
+        ui.Mouse(button, false);
+        frame();
+    }
+    first.Reset();
+    frame();
+    Check(first.TakeLayoutChange() && !first.TakeLayoutChange(), "layout notifications not coalesced");
+    Check(first.LoadLayout("layout1 .2 .24 .24\n\"Log\" Float 0 300 230 230 180"), "replacement layout rejected");
+    frame();
+    Check(first.SaveLayout().contains("Float 0 300 230"), "stale window overrode restored position");
+    ui.Move({311, 241});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    ui.Mouse(ButtonId::Left, false);
+    list = frame();
+    auto background = std::ranges::find_if(
+        list,
+        [&](const auto& cmd)
+        { return cmd.bounds.position == Vec2f{300, 230} && cmd.color == ui.Get(kiki::style::Panel); });
+    Check(background != list.end() && background->bounds.size.y() < 40, "collapsed window kept its old background");
+    ui.Move({330, 320});
+    frame();
+    Check(!ui.OverlayCapturesMouse(), "collapsed window blocked scene");
+}
+
+void TestWrappedText()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    auto& draws = scene.Frame(
+        [&]
+        {
+            const float width = ui.Measure("12345").x() + 2 * ui.Pixels(kiki::style::LabelPadding);
+            ui.SetNextWidth(width);
+            const float start = ui.Cursor().y();
+            ui.WrappedText("one two\r\n\n1234é5678");
+            Check(std::abs(ui.Cursor().y() - start - 6 * ui.LineHeight()) < .001f, "lost wrapped text line break");
+        });
+    constexpr std::array<std::string_view, 5> lines{"one", "two", "1234", "é567", "8"};
+    size_t index = 0;
+    for (const auto& draw : draws)
+    {
+        if (draw.text.empty() || draw.text == "Inspector") continue;
+        Check(index < lines.size() && lines[index] == draw.text, "incorrect word or UTF-8 boundary");
+        ++index;
+    }
+    Check(index == lines.size(), "missing wrapped text");
+}
+
+void TestWindowLayers()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    std::string pressed;
+    auto frame = [&]
+    {
+        ui.BeginFrame({800, 600}, 1.f / 60.f);
+        auto window = [&](std::string_view name, float x, bool fixed)
+        {
+            ui.BeginWindow(name, {.position = {x, 0}, .size = {300, 300}, .fixed = fixed});
+            auto id = ui.Id("content");
+            ui.Interact(id, {{x, 40}, {300, 200}});
+            if (ui.Pressed(id)) pressed = name;
+            ui.EndWindow();
+        };
+        // Deliberately submit the background last, as happens with a restored layout.
+        window("Front", 100, false);
+        window("Other", 200, false);
+        window("Dock", 0, true);
+        auto& list = ui.EndFrame();
+        std::string titles;
+        for (auto& draw : list)
+            if (draw.text == "Front" || draw.text == "Other" || draw.text == "Dock") titles += draw.text;
+        return titles;
+    };
+    auto click = [&](float x, std::string_view expected)
+    {
+        pressed.clear();
+        ui.Move({x, 100});
+        ui.Mouse(ButtonId::Left, true);
+        frame();
+        Check(pressed == expected, "overlap routed to wrong window");
+        ui.Mouse(ButtonId::Left, false);
+        return frame();
+    };
+    Check(frame() == "DockFrontOther", "new fixed pane covered existing windows");
+    Check(click(150, "Front") == "DockOtherFront", "floating click did not raise within its layer");
+    Check(click(50, "Dock") == "DockOtherFront", "background click buried a floating window");
+    click(250, "Front");
+    ui.OpenModal("Modal");
+    ui.BeginFrame({800, 600}, 1.f / 60.f);
+    Check(ui.BeginModal("Modal"), "modal not open");
+    ui.EndModal();
+    ui.BeginWindow("Late");
+    ui.EndWindow();
+    std::string last;
+    for (auto& draw : ui.EndFrame())
+        if (!draw.text.empty()) last = draw.text;
+    Check(last == "Modal", "new floating window covered modal");
+}
 
 void TestRouting()
 {
@@ -411,6 +581,9 @@ int main()
         TestTree();
         TestInput();
         TestMarkdownFeatures();
+        TestWindowLayers();
+        TestDockSpace();
+        TestWrappedText();
         TestRouting();
         TestLayout();
         TestClipping();

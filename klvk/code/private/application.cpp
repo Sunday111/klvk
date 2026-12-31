@@ -82,6 +82,7 @@ struct Application::State
     std::unique_ptr<PerfRecorder> perf_recorder_;
     std::unique_ptr<SpeedscopeExporter> speedscope_exporter_;
     std::unique_ptr<DiagnosticWindow> diagnostic_window_;
+    bool embedded_diagnostics_ = false;
 
     // Depth and stencil share one image, so either one being enabled binds it.
     [[nodiscard]] bool DepthStencilAttachmentEnabled() const
@@ -598,6 +599,8 @@ void Application::PreTick()
         state_->diagnostic_runner_->AdvanceInput(state_->completed_frames_ + 1, state_->GetElapsedTime());
     }
     const auto extent = state_->render_target_->GetExtent();
+    // Recorder finalisation must also progress when an embedded tab is hidden.
+    if (state_->perf_recorder_) state_->perf_recorder_->Update();
     state_->ui_.BeginFrame(edt::Vec2<u32>{extent.width, extent.height}.Cast<float>(), GetLastFrameDurationSeconds());
 
     BeforeSwapchainRender(frame.command_buffer);
@@ -710,7 +713,8 @@ void Application::PostTick()
     }
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
-    if (state_->diagnostic_window_) state_->diagnostic_window_->Draw(state_->ui_, state_->replaying_);
+    if (state_->diagnostic_window_ && !state_->embedded_diagnostics_)
+        state_->diagnostic_window_->Draw(state_->ui_, state_->replaying_);
     if (state_->replaying_ && state_->run_config_->presentation == Presentation::Visible)
     {
         state_->ui_.Overlay("REPLAY - Esc to stop");
@@ -871,6 +875,17 @@ void Application::InitializeReflectionTypes()
 bool Application::WantsToClose() const
 {
     return state_->exit_requested_ || state_->window_->ShouldClose();
+}
+
+bool Application::EmbedDiagnostics()
+{
+    state_->embedded_diagnostics_ = state_->diagnostic_window_ != nullptr;
+    return state_->embedded_diagnostics_;
+}
+
+void Application::DrawDiagnostics()
+{
+    if (state_->embedded_diagnostics_) state_->diagnostic_window_->DrawContents(state_->ui_, state_->replaying_);
 }
 
 kiki::Context& Application::GetUi()

@@ -1,6 +1,8 @@
 {
     "palette": {
         "panel": [32, 35, 43, 250],
+        "window_border": [117, 145, 171],
+        "window_shadow": [0, 0, 0, 104],
         "bar": [41, 46, 57],
         "field": [49, 55, 67],
         "hover": [65, 75, 91],
@@ -9,6 +11,8 @@
         "invalid": [255, 122, 110]
     },
     "metrics": {
+        "window_border_width": 1,
+        "window_shadow_size": 6,
         "font_size": 16,
         "line_height": 1.65,
         "window_padding": 6,
