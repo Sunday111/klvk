@@ -1,7 +1,6 @@
-#include <GLFW/glfw3.h>
-#include <backends/imgui_impl_glfw.h>
 #include <fmt/core.h>
-#include <imgui.h>
+
+#include <kiki/ui.hpp>
 
 extern "C"
 {
@@ -23,7 +22,6 @@ extern "C"
 #include <vector>
 
 #include "application_frame_clock.hpp"
-#include "application_imgui.hpp"
 #include "diagnostic_test_support.hpp"
 #include "diagnostics/diagnostic_replay_scheduler.hpp"
 #include "diagnostics/diagnostic_video_recorder.hpp"
@@ -32,6 +30,7 @@ extern "C"
 #include "klvk/events/application_events.hpp"
 #include "klvk/events/event_listener.hpp"
 #include "klvk/filesystem/filesystem.hpp"
+#include "klvk/timing/timer_manager.hpp"
 
 namespace
 {
@@ -383,12 +382,19 @@ void TestRecordingCompletion()
     const auto answer = root / "chosen.json";
     klvk::events::EventManager events;
     klvk::DiagnosticInputRecorder recorder(path, events, edt::Vec2f{10.f, 12.f});
-    recorder.RecordInitialUi("[Window][Controls]\nPos=10,20\n", true);
+    kiki::Context ui;
+    ui.BeginFrame({320.f, 240.f}, 0.02f);
+    ui.BeginWindow("Controls", {.position = {10.f, 20.f}, .size = {150.f, 120.f}});
+    ui.EndWindow();
+    (void)ui.EndFrame();
+    const auto settings = ui.SaveSettings();
+    Ensure(!settings.empty(), "the starting layout is missing");
+    recorder.RecordInitialUi(settings, true);
     recorder.BeginFrame(1);
     recorder.RecordDialog(answer, root);
     recorder.RecordDialog(std::nullopt, root);
     events.Emit(klvk::events::OnKey{.key = klvk::Key::W, .action = klvk::InputAction::Press});
-    recorder.RecordFrameDuration(20'000'000, 0.02f);
+    recorder.RecordFrameDuration(20'000'000);
     recorder.BeginFrame(2);
 
     const std::string marker = "occupied";
@@ -419,7 +425,7 @@ void TestRecordingCompletion()
         const auto config = klvk::ParseRunArguments(arguments, root).config.value();
         Ensure(config.exit.frame == 2, "final input lost its follow-up frame");
         Ensure(
-            config.show_diagnostic_window && config.initial_imgui_settings == "[Window][Controls]\nPos=10,20\n",
+            config.show_diagnostic_window && config.initial_kiki_settings == settings,
             "replay lost the recorded UI state");
         Ensure(config.application.at("seed") == 7, "replay lost application data");
         Ensure(config.clock.fixed_step_ns.has_value() == fixed, "replay changed the recorded clock mode");
@@ -465,7 +471,7 @@ void TestRecordedFrameClock()
         frame_start += std::chrono::nanoseconds{durations[frame]};
         live_clock.RegisterFrameStart(frame_start);
         live_deltas.push_back(live_clock.GetLastFrameDurationSeconds());
-        recorder.RecordFrameDuration(live_clock.GetLastFrameDurationNanoseconds(), live_deltas.back());
+        recorder.RecordFrameDuration(live_clock.GetLastFrameDurationNanoseconds());
         if (frame == 19) events.Emit(klvk::events::OnKey{.key = klvk::Key::W, .action = klvk::InputAction::Press});
         recorded_distance += live_deltas.back();
     }
@@ -491,10 +497,6 @@ void TestRecordedFrameClock()
         Ensure(
             std::bit_cast<u32>(clock.GetLastFrameDurationSeconds()) == std::bit_cast<u32>(live_deltas[frame]),
             "replay changed the live simulation delta bits");
-        Ensure(
-            std::bit_cast<u32>(config.clock.imgui_frame_durations_seconds[frame]) ==
-                std::bit_cast<u32>(live_deltas[frame]),
-            "recording changed the ImGui delta bits");
         replayed_distance += clock.GetLastFrameDurationSeconds();
         Ensure(clock.GetLastFrameDurationNanoseconds() == durations[frame], "replay changed a frame duration");
         Ensure(clock.GetElapsedTime(frame).count() == elapsed, "recorded logical time did not accumulate durations");
@@ -517,17 +519,12 @@ void TestRecordedFrameClock()
     const auto fixed_config = klvk::LoadRunConfig(path, path.parent_path());
     Ensure(fixed_config.exit.frame == durations.size(), "fixed recording counted a pending frame");
     Ensure(
-        fixed_config.clock.fixed_step_ns == 20'000'000 && fixed_config.clock.frame_durations_ns.empty() &&
-            fixed_config.clock.imgui_frame_durations_seconds.empty(),
+        fixed_config.clock.fixed_step_ns == 20'000'000 && fixed_config.clock.frame_durations_ns.empty(),
         "fixed recording retained variable frame durations");
-    auto application_only_document = klvk::RunConfigToJson(config);
-    application_only_document["clock"].erase("imgui_frame_durations_seconds");
-    klvk::Filesystem::WriteFile(path, klvk::AsBytes(application_only_document.dump()));
-    const auto application_only_config = klvk::LoadRunConfig(path, path.parent_path());
-    Ensure(
-        application_only_config.clock.frame_durations_ns == durations &&
-            application_only_config.clock.imgui_frame_durations_seconds.empty(),
-        "recorded clock without separate ImGui durations was rejected");
+    auto legacy = klvk::RunConfigToJson(config);
+    legacy["initial_imgui_settings"] = "[Window][Controls]";
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes(legacy.dump()));
+    EnsureThrows([&] { (void)klvk::LoadRunConfig(path, path.parent_path()); }, "legacy window state was accepted");
     for (const auto& invalid : std::vector<nlohmann::json>{
              {{"mode", "recorded"}, {"frame_durations_ns", nlohmann::json::array()}},
              {{"mode", "recorded"}, {"frame_durations_ns", {0}}},
@@ -536,15 +533,7 @@ void TestRecordedFrameClock()
              {{"mode", "recorded"}, {"frame_durations_ns", {std::numeric_limits<u64>::max(), 1}}},
              {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"step_ns", 10}},
              {{"mode", "fixed"}, {"frame_durations_ns", {10}}, {"step_ns", 10}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {0}}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {-1}}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {1e100}}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {1e-100}}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {nullptr}}},
-             {{"mode", "recorded"}, {"frame_durations_ns", {10, 20}}, {"imgui_frame_durations_seconds", {0.01}}},
-             {{"mode", "recorded"},
-              {"frame_durations_ns", {10}},
-              {"imgui_frame_durations_seconds", nlohmann::json::array()}},
+             {{"mode", "recorded"}, {"frame_durations_ns", {10}}, {"imgui_frame_durations_seconds", {0.01}}},
              {{"mode", "fixed"}, {"step_ns", 10}, {"imgui_frame_durations_seconds", {0.01}}}})
     {
         auto document = klvk::RunConfigToJson(config);
@@ -610,84 +599,58 @@ void TestReplayPacingAndLiveContinuation()
     Ensure(clock.GetRelativeTimeSeconds(2) >= 0.6f, "relative live time lost the recorded time offset");
 }
 
-void TestRecordedImGuiTimingAndLayout()
+void TestRecordedUiTimingAndLayout()
 {
-    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
-    Ensure(glfwInit() == GLFW_TRUE, "failed to initialize headless GLFW");
-    auto terminate_glfw = edt::OnScopeLeave([] { glfwTerminate(); });
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    GLFWwindow* window = glfwCreateWindow(320, 240, "ImGui timing test", nullptr, nullptr);
-    Ensure(window != nullptr, "failed to create a headless GLFW window");
-    auto destroy_window = edt::OnScopeLeave([&] { glfwDestroyWindow(window); });
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto path = std::filesystem::temp_directory_path() / ("klvk_imgui_clock_" + std::to_string(nonce) + ".json");
+    const auto path = std::filesystem::temp_directory_path() / ("klvk_kiki_clock_" + std::to_string(nonce) + ".json");
     auto cleanup = edt::OnScopeLeave([&] { std::filesystem::remove(path); });
     klvk::events::EventManager events;
     klvk::DiagnosticInputRecorder recorder(path, events, edt::Vec2f{160.f, 120.f});
-    std::array<float, 3> live_durations{};
+    const std::array<u64, 5> durations{16'666'667, 16'666'667, 16'666'667, 600'000'000, 16'666'667};
+    edt::Vec2f target{};
     for (bool replay : {false, true})
     {
-        ImGui::CreateContext();
-        auto destroy_imgui = edt::OnScopeLeave([] { ImGui::DestroyContext(); });
-        ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
-        io.Fonts->AddFontDefault();
-        Ensure(io.Fonts->Build(), "failed to build the ImGui timing font atlas");
-        Ensure(ImGui_ImplGlfw_InitForVulkan(window, false), "failed to initialize headless ImGui input");
-        auto shutdown_backend = edt::OnScopeLeave([] { ImGui_ImplGlfw_Shutdown(); });
+        kiki::Context ui;
         const auto config = replay ? klvk::LoadRunConfig(path, path.parent_path()) : klvk::RunConfig{};
         if (replay)
         {
             Ensure(config.show_diagnostic_window, "recording lost the diagnostic window");
-            klvk::ApplicationImGui::LoadSettings(config.initial_imgui_settings);
+            ui.LoadSettings(config.initial_kiki_settings);
         }
-        else
-            ImGui::LoadIniSettingsFromMemory("[Window][Controls]\nPos=80,80\nSize=120,100\n\n");
-        constexpr std::array times{1.0, 1.016666667, 1.6};
-        for (size_t frame = 0; frame != times.size(); ++frame)
+        const edt::Vec2f default_position = replay ? edt::Vec2f{180.f, 10.f} : edt::Vec2f{40.f, 80.f};
+        int actions = 0;
+        for (size_t frame = 0; frame != durations.size(); ++frame)
         {
-            glfwSetTime(times[frame]);
-            ImGui_ImplGlfw_NewFrame();
-            io.AddFocusEvent(true);
-            io.AddMousePosEvent(100.f, 100.f);
-            io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame != 1);
-            const float duration = klvk::ApplicationImGui::BeginFrame(
-                replay ? std::optional<u64>{16'666'667} : std::nullopt,
-                replay ? std::optional<float>{config.clock.imgui_frame_durations_seconds[frame]} : std::nullopt);
-            if (replay)
+            const u64 duration = replay ? config.clock.frame_durations_ns.at(frame) : durations[frame];
+            if (frame != 0)
             {
-                Ensure(
-                    std::bit_cast<u32>(duration) == std::bit_cast<u32>(live_durations[frame]),
-                    "replay changed the ImGui interaction delta");
+                ui.Move(target);
+                ui.Mouse(kiki::ButtonId::Left, frame % 2 == 1);
             }
-            else
+            ui.BeginFrame({320.f, 240.f}, klvk::TimerDurationToSeconds(klvk::TimerDuration{duration}));
+            ui.BeginWindow("Controls", {.position = default_position, .size = {120.f, 100.f}});
+            const auto button_position = ui.Cursor() + edt::Vec2f{10.f, 10.f};
+            if (!replay && frame == 0) target = button_position;
+            Ensure(button_position == target, "replay changed the saved window position");
+            if (ui.Button("Action")) ++actions;
+            if (frame == 3)
             {
-                if (frame == 0) recorder.RecordInitialUi(klvk::ApplicationImGui::SaveSettings(), true);
-                live_durations[frame] = duration;
-                recorder.BeginFrame(frame + 1);
-                recorder.RecordFrameDuration(16'666'667, duration);
-            }
-            ImGui::SetNextWindowPos({200.f, 10.f}, ImGuiCond_FirstUseEver);
-            ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_NoTitleBar);
-            ImGui::Button("Action", {60.f, 40.f});
-            if (frame == 2)
-            {
-                Ensure(ImGui::IsItemClicked(), "click missed the button in the saved window layout");
-                Ensure(ImGui::IsMouseClicked(ImGuiMouseButton_Left), "timing test lost the second click");
+                Ensure(ui.MouseClicked(kiki::ButtonId::Left), "replay lost the second click");
                 Ensure(
-                    !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+                    !ui.MouseDoubleClicked(kiki::ButtonId::Left),
                     "replay turned separate clicks into a double click");
             }
-            ImGui::End();
-            ImGui::EndFrame();
+            ui.EndWindow();
+            (void)ui.EndFrame();
+            if (!replay)
+            {
+                if (frame == 0) recorder.RecordInitialUi(ui.SaveSettings(), true);
+                recorder.BeginFrame(frame + 1);
+                recorder.RecordFrameDuration(duration);
+            }
         }
+        Ensure(actions == 2, "a click missed the button in the saved layout");
         if (!replay) recorder.Write({320, 240}, std::nullopt, nlohmann::json::object(), path.parent_path());
-        const float fixed_duration = klvk::ApplicationImGui::BeginFrame(20'000'000);
-        Ensure(
-            std::bit_cast<u32>(fixed_duration) ==
-                std::bit_cast<u32>(klvk::TimerDurationToSeconds(klvk::TimerDuration{20'000'000})),
-            "fixed-clock ImGui timing changed");
-        ImGui::EndFrame();
     }
 }
 
@@ -696,7 +659,7 @@ void Run()
     TestRecordedFrameClock();
     TestRecordingCompletion();
     TestReplayPacingAndLiveContinuation();
-    TestRecordedImGuiTimingAndLayout();
+    TestRecordedUiTimingAndLayout();
     TestFramePhasesAndCompletion();
     TestTimeCatchUpAndAfterLastCapture();
     TestCheckpointCapturePlan();

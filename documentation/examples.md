@@ -11,7 +11,7 @@ targets automatically; run `yae list --all` from that project to see the exact s
 | `klvk_textured_quad_example` | Procedural `R8` texture creation, descriptors, sampling, and alpha blending. |
 | `klvk_two_textures_example` | Multiple sampled images and updating descriptor sets. |
 | `klvk_minimal_cube_example` | Vertex/index buffers, depth testing, push constants, and `Camera3d`. |
-| `klvk_simple_lit_cube_example` | Normals, simple lighting, multiple objects, camera control, and ImGui settings. |
+| `klvk_simple_lit_cube_example` | Normals, simple lighting, multiple objects, camera control, and Kiki controls. |
 
 Start with `minimal_quad`, then choose `textured_quad` for resource binding or `minimal_cube` for 3D.
 
@@ -32,6 +32,7 @@ Start with `minimal_quad`, then choose `textured_quad` for resource binding or `
 | `klvk_curve_example` | Curve control points, thickness, subdivision, colors, and composition modes. |
 | `klvk_curve_fractal_example` | Large curve generation, accumulation, offscreen rendering, and compositing. |
 | `klvk_painter2d_example` | Instanced sprites, procedural masks, shapes, and 2D composition. |
+| `klvk_kiki_example` | [Orbit editor](kiki-gallery.md), a persistent Kiki inspector with live preview and undo. |
 | `klvk_falling_sand_example` | Grid simulation, `Camera2d`, pointer interaction, and instanced rendering. |
 | `klvk_pendulum_example` | A small simulation combining sprites and curve trails. |
 | `klvk_tetris_example` | A complete keyboard-driven application using instanced sprites and timers. |

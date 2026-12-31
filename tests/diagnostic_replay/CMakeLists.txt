@@ -9,6 +9,7 @@ set(module_source_files
 add_executable(klvk_diagnostic_replay_test ${module_source_files})
 set_generic_compiler_options(klvk_diagnostic_replay_test PRIVATE)
 target_link_libraries(klvk_diagnostic_replay_test PUBLIC klvk)
+target_link_libraries(klvk_diagnostic_replay_test PRIVATE glfw)
 target_include_directories(klvk_diagnostic_replay_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(klvk_diagnostic_replay_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 enable_debug_info_compression_for(klvk_diagnostic_replay_test)

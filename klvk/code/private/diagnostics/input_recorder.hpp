@@ -12,6 +12,7 @@
 #include "klvk/events/event_manager.hpp"
 #include "klvk/events/keyboard_events.hpp"
 #include "klvk/events/mouse_events.hpp"
+#include "klvk/events/window_events.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/run_config.hpp"
 
@@ -36,10 +37,10 @@ public:
     void BeginFrame(u64 frame) noexcept;
     void RecordInitialUi(std::string_view settings, bool show_diagnostic_window)
     {
-        initial_imgui_settings_ = settings;
+        initial_kiki_settings_ = settings;
         show_diagnostic_window_ = show_diagnostic_window;
     }
-    void RecordFrameDuration(u64 duration_ns, float imgui_duration_seconds);
+    void RecordFrameDuration(u64 duration_ns);
 
     // A file dialog the application put in front of the user, and what came back.
     // Nothing means it was dismissed. The answer is stored relative to the
@@ -67,6 +68,7 @@ private:
     void OnMouseScroll(const events::OnMouseScroll& event);
     void OnKey(const events::OnKey& event);
     void OnTextInput(const events::OnTextInput& event);
+    void OnFocusLost(const events::OnFocusLost& event);
 
     void Append(InputEvent event);
 
@@ -76,9 +78,8 @@ private:
     events::EventSubscription event_subscription_;
     std::vector<InputConfig> input_;
     std::vector<u64> frame_durations_ns_;
-    std::vector<float> imgui_frame_durations_seconds_;
     std::vector<DialogConfig> dialogs_;
-    std::string initial_imgui_settings_;
+    std::string initial_kiki_settings_;
     bool show_diagnostic_window_ = false;
     edt::Vec2f initial_cursor_position_;
     edt::Vec2f last_recorded_position_;

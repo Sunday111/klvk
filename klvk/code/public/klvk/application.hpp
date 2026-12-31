@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "edt/math/matrix.hpp"
+#include "kiki/ui.hpp"
 #include "klvk/platform/file_dialog.hpp"
 #include "klvk/run_config.hpp"
 #include "klvk/vulkan/swapchain_present_mode.hpp"
@@ -25,6 +26,7 @@ class Window;
 class DeviceContext;
 class Swapchain;
 class TimerManager;
+class KikiRenderer;
 
 class Application
 {
@@ -52,6 +54,10 @@ public:
     virtual void InitializeReflectionTypes();
 
     [[nodiscard]] virtual bool WantsToClose() const;
+
+    [[nodiscard]] kiki::Context& GetUi();
+    [[nodiscard]] const kiki::Context& GetUi() const;
+    [[nodiscard]] KikiRenderer& GetUiRenderer();
 
     Window& GetWindow();
     [[nodiscard]] const Window& GetWindow() const;

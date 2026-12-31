@@ -1,5 +1,5 @@
 {
     "ModuleType": "Executable",
-    "Dependencies": {"Public": ["klvk"]},
+    "Dependencies": {"Public": ["klvk"], "Private": ["glfw"]},
     "ExtraCMakeFiles": ["ffmpeg", "private_headers"]
 }

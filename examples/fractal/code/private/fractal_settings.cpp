@@ -1,14 +1,12 @@
 #include "fractal_settings.hpp"
 
 #include <bit>
-#include <edt/functional/on_scope_leave.hpp>
+#include <kiki/ui.hpp>
 #include <klvk/error_handling.hpp>
 #include <klvk/integral_aliases.hpp>
 #include <klvk/ui/simple_type_widget.hpp>
 #include <optional>
 #include <random>
-
-#include "imgui.h"
 
 FractalSettings::FractalSettings(size_t num_colors_) : num_colors(num_colors_)
 {
@@ -167,9 +165,9 @@ edt::Vec3f FractalSettings::LerpColors(edt::Vec3f from, edt::Vec3f to, float t) 
     return edt::Math::Lerp(from, to, t);
 }
 
-void FractalSettings::DrawGUI()
+void FractalSettings::DrawGUI(kiki::Context& ui)
 {
-    if (ImGui::Button("I'm lost!"))
+    if (ui.Button("I'm lost!"))
     {
         *this = FractalSettings{num_colors};
         DistributePositionsUniformly();
@@ -177,71 +175,62 @@ void FractalSettings::DrawGUI()
         changed = true;
     }
 
-    changed |= ImGui::Checkbox("Inside out space", &inside_out_space);
-    changed |= klvk::SimpleTypeWidget("Fractal Constant", fractal_constant);
-    changed |= klvk::SimpleTypeWidget("Fractal Power", fractal_power);
-    changed |= ImGui::SliderInt("Color Mode", &color_mode, 0, 4);
+    changed |= ui.Checkbox("Inside out space", inside_out_space).Apply(inside_out_space);
+    changed |= klvk::SimpleTypeWidget(ui, "Fractal Constant", fractal_constant);
+    changed |= klvk::SimpleTypeWidget(ui, "Fractal Power", fractal_power);
+    changed |= ui.Slider("Color Mode", color_mode, 0, 4).Apply(color_mode);
 
-    if (ImGui::CollapsingHeader("Colors"))
+    if (ui.Header("Colors"))
     {
         std::optional<size_t> index_to_remove, index_to_add;
         for (size_t color_index = 0; color_index != colors.size(); ++color_index)
         {
-            constexpr int color_edit_flags =
-                ImGuiColorEditFlags_DefaultOptions_ | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel;
             auto& color = colors[color_index];
-            ImGui::PushID(&color);
-            auto pop_on_exit = edt::OnScopeLeave(&ImGui::PopID);
-            changed |= ImGui::ColorEdit3("Color", color.data(), color_edit_flags);
+            ui.PushId(color_index);
+            changed |= ui.ColorEdit("Color", color).Apply(color);
 
-            if (color_index != 0)
-            {
-                ImGui::SameLine();
-                if (ImGui::Button("+")) index_to_add = color_index;
-            }
+            if (color_index != 0 && ui.Button("+")) index_to_add = color_index;
 
             if (color_index != 0 && color_index != colors.size() - 1)
             {
-                ImGui::SameLine();
-                if (ImGui::Button("-")) index_to_remove = color_index;
+                ui.SameLine();
+                if (ui.Button("-")) index_to_remove = color_index;
 
-                ImGui::SameLine();
-                changed |= ImGui::SliderFloat("Pos", &color_positions[color_index], 0.0f, 1.f);
+                ui.SameLine();
+                changed |=
+                    ui.Slider("Pos", color_positions[color_index], 0.0f, 1.f).Apply(color_positions[color_index]);
             }
+            ui.PopId();
         }
 
         if (index_to_remove)
         {
+            changed = true;
             colors.erase(std::next(colors.begin(), static_cast<int>(*index_to_remove)));
             color_positions.erase(std::next(color_positions.begin(), static_cast<int>(*index_to_remove)));
         }
 
-        if (index_to_add && index_to_add != 0)
+        if (index_to_add)
         {
             size_t right = *index_to_add;
             size_t left = right - 1;
             auto color = LerpColors(colors[left], colors[right], 0.5f);
+            changed = true;
             colors.insert(std::next(colors.begin(), static_cast<int>(right)), color);
 
             float position = std::lerp(color_positions[left], color_positions[right], 0.5f);
             color_positions.insert(std::next(color_positions.begin(), static_cast<int>(right)), position);
         }
 
-        changed |= ImGui::Checkbox("Interpolate colors", &interpolate_colors);
+        changed |= ui.Checkbox("Interpolate colors", interpolate_colors).Apply(interpolate_colors);
         if (interpolate_colors)
         {
-            changed |= ImGui::Checkbox("Interpolate in HSV space", &interpolate_with_hsv);
+            changed |= ui.Checkbox("Interpolate in HSV space", interpolate_with_hsv).Apply(interpolate_with_hsv);
         }
 
-        bool randomize = false;
+        bool randomize = ui.Input("Color Seed", color_seed).Apply(color_seed);
 
-        if (ImGui::InputInt("Color Seed:", &color_seed))
-        {
-            randomize = true;
-        }
-
-        ImGui::SameLine();
-        if (ImGui::Button("Randomize"))
+        if (ui.Button("Randomize"))
         {
             randomize = true;
             color_seed = std::bit_cast<int>(std::random_device()());

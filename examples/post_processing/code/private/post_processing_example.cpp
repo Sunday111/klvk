@@ -1,8 +1,9 @@
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
-#include <imgui.h>
 #include <vk_mem_alloc.h>
+
+#include <kiki/ui.hpp>
 
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
@@ -194,9 +195,14 @@ class PostProcessingApp : public klvk::Application
     void Tick() override
     {
         klvk::Application::Tick();
-        ImGui::SliderInt("Blur radius", &radius_, 0, 8);
-        ImGui::SliderFloat("Blur spread", &spread_, 0.5f, 30.f);
-        ImGui::SliderFloat("Blur mix", &mix_, 0.f, 1.f);
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Post-processing", {.autosize = true}))
+        {
+            ui.Slider("Blur radius", radius_, 0, 8).Apply(radius_);
+            ui.Slider("Blur spread", spread_, 0.5f, 30.f).Apply(spread_);
+            ui.Slider("Blur mix", mix_, 0.f, 1.f).Apply(mix_);
+        }
+        ui.EndWindow();
         const vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
         const vk::DescriptorSet set = descriptor_sets_.Get(GetFrameInFlightIndex());
         command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, blur_pipeline_.get());

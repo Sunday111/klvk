@@ -37,7 +37,7 @@ fit either axis, and the inverse transforms support cursor picking in world spac
 size as vectors and can match a window or a subregion.
 
 `Camera3d` provides right-handed look-at and Vulkan-compatible perspective transforms, cached forward/right/up basis
-vectors, eye and rotation control, near/far planes, and an ImGui editing widget.
+vectors, eye and rotation control, near/far planes, and a [Kiki](kiki.md) editing widget.
 
 Window size and pointer positions are both expressed in framebuffer pixels, so they can be used together for viewport
 and picking transforms. Keeping coordinates and dimensions in their vector types avoids accidentally swapping axes.
@@ -49,18 +49,6 @@ normals, colors, and texture coordinates are ordinary vectors ready for upload o
 
 `ProceduralTextureGenerator` creates single-channel masks such as circles and triangles and can mirror them in place.
 `VectorIndices2d` iterates a rectangular extent as vector coordinates, which is useful for image and grid algorithms.
-
-## ImGui integration
-
-`Application` initializes ImGui and opens a frame before `Tick`, so derived applications can call ImGui directly there.
-The utility layer includes:
-
-- `RegisteredImGuiTexture` and `ImGuiTextureViewer` for displaying Vulkan images;
-- `ImGuiEnumCombo`, `ImGuiValueCombo`, and `ImGuiCombo` for selections;
-- `SimpleTypeWidget` and `TransformWidget` for reflected values and transforms;
-- `ImGuiHelper` for finite sliders, integral sliders, and formatted text.
-
-Registered image handles are RAII objects. Keep the sampled image, view, and sampler alive while ImGui may draw them.
 
 ## Numeric aliases
 

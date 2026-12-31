@@ -8,6 +8,11 @@
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
+namespace kiki
+{
+class Context;
+}
+
 class FractalSettings
 {
 public:
@@ -42,7 +47,7 @@ public:
 
     void DistributePositionsUniformly();
 
-    void DrawGUI();
+    void DrawGUI(kiki::Context& ui);
 
     [[nodiscard]] Vec3f LerpColors(Vec3f a, Vec3f b, float t) const;
 

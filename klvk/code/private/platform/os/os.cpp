@@ -12,7 +12,7 @@
 
 namespace klvk::os
 {
-std::filesystem::path GetExecutableDir()
+std::filesystem::path GetExecutablePath()
 {
     std::vector<wchar_t> path(512);
     for (;;)
@@ -22,7 +22,7 @@ std::filesystem::path GetExecutableDir()
             "Executable path exceeds the Windows API size limit");
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
         ErrorHandling::Ensure(length != 0, "GetModuleFileNameW failed with Windows error {}", GetLastError());
-        if (length < path.size()) return std::filesystem::path(std::wstring_view(path.data(), length)).parent_path();
+        if (length < path.size()) return std::filesystem::path(std::wstring_view(path.data(), length));
         path.resize(path.size() * 2);
     }
 }
@@ -39,7 +39,7 @@ u64 GetProcessId()
 
 namespace klvk::os
 {
-std::filesystem::path GetExecutableDir()
+std::filesystem::path GetExecutablePath()
 {
     std::vector<char> path(512);
     for (;;)
@@ -49,7 +49,7 @@ std::filesystem::path GetExecutableDir()
         ErrorHandling::Ensure(length > 0, "Failed to read /proc/self/exe (readlink returned {})", length);
         if (static_cast<size_t>(length) < path.size())
         {
-            return std::filesystem::path(std::string_view(path.data(), static_cast<size_t>(length))).parent_path();
+            return std::filesystem::path(std::string_view(path.data(), static_cast<size_t>(length)));
         }
         path.resize(path.size() * 2);
     }

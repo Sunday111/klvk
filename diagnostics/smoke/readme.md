@@ -72,7 +72,7 @@ the manifest fingerprints identical without weakening stale- or mismatched-suite
 The runner invokes `yae run TARGET -- --klvk run FILE` with an absolute path to each generated
 [version 2 configuration](../../documentation/diagnostics.md#version-2-json). The suite and capture manifests
 have independent format versions. All cases use offscreen presentation and a fixed 16,666,667 ns step.
-Most capture 320×240 images without ImGui. The text case captures the UI at 640×480, and the falling sand
+Most capture 320×240 images without the UI. The text case captures the UI at 640×480, and the falling sand
 case exercises mouse movement, clicking, scrolling, and key presses and releases.
 
 To check the runner and manifest validation without building or rendering, run

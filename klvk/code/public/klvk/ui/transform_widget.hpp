@@ -2,7 +2,12 @@
 
 #include "edt/math/transform.hpp"
 
+namespace kiki
+{
+class Context;
+}
+
 namespace klvk
 {
-void TransformWidget(edt::Transform& transform);
+void TransformWidget(kiki::Context& ui, edt::Transform& transform);
 }  // namespace klvk

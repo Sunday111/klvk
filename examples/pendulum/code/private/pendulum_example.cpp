@@ -1,6 +1,5 @@
-#include <imgui.h>
-
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 
 #include "klvk/application.hpp"
 #include "klvk/camera/camera_2d.hpp"
@@ -143,7 +142,12 @@ class PendulumApp : public klvk::Application
     void Tick() override
     {
         klvk::Application::Tick();
-        ImGui::SliderFloat("Time scale", &time_scale_, 0.1f, 10.f);
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Pendulum", {.autosize = true}))
+        {
+            ui.Slider("Time scale", time_scale_, 0.1f, 10.f).Apply(time_scale_);
+        }
+        ui.EndWindow();
         const auto target_time = static_cast<double>(GetTimeSeconds() * time_scale_);
         while (pendulums_[0].current_time < target_time)
         {

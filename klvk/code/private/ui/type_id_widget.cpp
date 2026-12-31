@@ -1,7 +1,7 @@
-#include <fmt/format.h>
-#include <imgui.h>
-
-#include <limits>
+#include <array>
+#include <bit>
+#include <kiki/ui.hpp>
+#include <type_traits>
 
 #include "ass/fixed_unordered_map.hpp"
 #include "klvk/error_handling.hpp"
@@ -16,185 +16,58 @@ namespace klvk
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
-template <typename T>
-static constexpr ImGuiDataType_ CastDataType() noexcept
+namespace
 {
-    if constexpr (std::is_same_v<T, i8>)
-    {
-        return ImGuiDataType_S8;
-    }
-    if constexpr (std::is_same_v<T, u8>)
-    {
-        return ImGuiDataType_U8;
-    }
-    if constexpr (std::is_same_v<T, i16>)
-    {
-        return ImGuiDataType_S16;
-    }
-    if constexpr (std::is_same_v<T, u16>)
-    {
-        return ImGuiDataType_U16;
-    }
-    if constexpr (std::is_same_v<T, i32>)
-    {
-        return ImGuiDataType_S32;
-    }
-    if constexpr (std::is_same_v<T, u32>)
-    {
-        return ImGuiDataType_U32;
-    }
-    if constexpr (std::is_same_v<T, i64>)
-    {
-        return ImGuiDataType_S64;
-    }
-    if constexpr (std::is_same_v<T, u64>)
-    {
-        return ImGuiDataType_U64;
-    }
-    if constexpr (std::is_same_v<T, float>)
-    {
-        return ImGuiDataType_Float;
-    }
-    if constexpr (std::is_same_v<T, double>)
-    {
-        return ImGuiDataType_Double;
-    }
-}
 
 template <typename T>
-class ScalarPropWidget
+bool EditProperty(kiki::Context& ui, std::string_view name, T& value)
 {
-public:
-    static bool Widget(std::string_view name, void* address)
+    if constexpr (std::is_arithmetic_v<T>)
     {
-        constexpr T min = std::numeric_limits<T>::lowest();
-        constexpr T max = std::numeric_limits<T>::max();
-        auto value = reinterpret_cast<T*>(address);  // NOLINT
-        return ImGui::DragScalar(name.data(), CastDataType<T>(), value, 1.0f, &min, &max);
+        return ui.Drag(name, value).Apply(value);
     }
-
-    static void ConstWidget(std::string_view name, const void* address)
+    else if constexpr (T::IsVector())
     {
-        constexpr T min = std::numeric_limits<T>::lowest();
-        constexpr T max = std::numeric_limits<T>::max();
-        auto value = *reinterpret_cast<const T*>(address);  // NOLINT
-        ImGui::BeginDisabled(true);
-        [[maybe_unused]] bool value_changed =
-            ImGui::DragScalar(name.data(), CastDataType<T>(), &value, 1.0f, &min, &max);
-        assert(!value_changed);
-        ImGui::EndDisabled();
-    }
-};
-
-template <typename T, size_t N>
-bool VectorProperty(
-    std::string_view title,
-    edt::Matrix<T, N, 1>& value,
-    T min = std::numeric_limits<T>::lowest(),
-    T max = std::numeric_limits<T>::max()) noexcept
-{
-    return ImGui::DragScalarN(title.data(), CastDataType<T>(), value.data(), N, 0.01f, &min, &max, "%.3f");
-}
-
-template <typename T>
-class VectorPropWidget
-{
-public:
-    static bool Widget(std::string_view name, void* address)
-    {
-        T& value = *reinterpret_cast<T*>(address);  // NOLINT
-        return VectorProperty(name, value);
-    }
-
-    static void ConstWidget(std::string_view name, const void* address)
-    {
-        T value = *reinterpret_cast<const T*>(address);  // NOLINT
-        ImGui::BeginDisabled(true);
-        [[maybe_unused]] const bool value_changed = VectorProperty(name, value);
-        assert(!value_changed);
-        ImGui::EndDisabled();
-    }
-};
-
-template <typename Matrix, typename T = typename Matrix::Component>
-bool MatrixProperty(
-    const std::string_view title,
-    Matrix& value,
-    T min = std::numeric_limits<T>::lowest(),
-    T max = std::numeric_limits<T>::max()) noexcept
-{
-    constexpr size_t num_rows = Matrix::NumRows();
-    constexpr size_t num_columns = Matrix::NumColumns();
-    constexpr bool is_const = std::is_const_v<Matrix>;
-    bool matrix_changed = false;
-    if (ImGui::TreeNode(title.data()))
-    {
-        for (size_t row_index = 0; row_index != num_rows; ++row_index)
+        constexpr std::array labels{"X", "Y", "Z", "W"};
+        std::array<float, T::Size()> widths{};
+        widths.fill(1.f);
+        ui.PushId(name);
+        if (!name.empty()) ui.Text(name);
+        ui.BeginTable(widths);
+        bool changed = false;
+        for (size_t index = 0; index < T::Size(); ++index)
         {
-            edt::Matrix<T, num_columns, 1> row = value.GetRow(row_index).Transposed();
-            ImGui::PushID(static_cast<int>(row_index));
-
-            if constexpr (is_const)
-            {
-                ImGui::BeginDisabled(true);
-            }
-
-            [[maybe_unused]] const bool row_changed = ImGui::DragScalarN(
-                "",
-                CastDataType<T>(),
-                row.data(),
-                static_cast<int>(num_columns),
-                0.01f,
-                &min,
-                &max,
-                "%.3f");
-
-            if constexpr (is_const)
-            {
-                assert(!row_changed);
-                ImGui::EndDisabled();
-            }
-
-            ImGui::PopID();
-
-            if constexpr (!is_const)
-            {
-                [[unlikely]] if (row_changed)
-                {
-                    value.SetRow(row_index, row);
-                    matrix_changed = true;
-                }
-            }
+            if (index) ui.NextColumn();
+            changed |= ui.Drag(labels[index], value[index], 0.01).Apply(value[index]);
         }
-        ImGui::TreePop();
+        ui.EndTable();
+        ui.PopId();
+        return changed;
     }
-    return matrix_changed;
+    else
+    {
+        if (!ui.TreeNode(name)) return false;
+        bool changed = false;
+        for (size_t row = 0; row < T::NumRows(); ++row)
+        {
+            auto vector = value.GetRow(row);
+            ui.PushId(row);
+            if (EditProperty(ui, {}, vector))
+            {
+                value.SetRow(row, vector);
+                changed = true;
+            }
+            ui.PopId();
+        }
+        ui.TreePop();
+        return changed;
+    }
 }
-
-template <typename Matrix>
-class MatrixPropWidget
-{
-public:
-    static bool Widget(std::string_view name, void* address)
-    {
-        auto& value = *reinterpret_cast<Matrix*>(address);  // NOLINT
-        return MatrixProperty(name, value);
-    }
-
-    static void ConstWidget(std::string_view name, const void* address)
-    {
-        const auto& value = *reinterpret_cast<const Matrix*>(address);  // NOLINT
-        MatrixProperty(name, value);
-    }
-};
 
 struct TypeWidgets
 {
-    using ConstFn = void (*)(std::string_view name, const void* data);
-    using NonConstFn = bool (*)(std::string_view name, void* data);
-
-    NonConstFn fn{};
-    ConstFn const_fn{};
+    bool (*edit)(kiki::Context&, std::string_view, void*);
+    void (*inspect)(kiki::Context&, std::string_view, const void*);
 };
 
 template <typename Map>
@@ -228,9 +101,6 @@ struct GUIDHasher
             b = std::rotr(b, rot2);
         }
 
-        // const u64 prime = 0x9e3779b97f4a7c15;
-        // return (a * prime) ^ (b * (prime >> 1));
-
         return a ^ b;
     }
 };
@@ -241,48 +111,37 @@ inline constexpr auto kGuidToWidget = []
 {
     ass::FixedUnorderedMap<kGuidToWidgetCapacity, edt::GUID, TypeWidgets, GuidToWidgetHasher> map;
 
-    auto add = [&]<typename T, typename Widget>(const std::tuple<T, Widget>&)
+    auto add = [&]<typename T>()
     {
-        auto guid = refl::GetStaticTypeGUID<T>();
-        if (map.Contains(guid))
-        {
-            throw std::runtime_error("Cannot add twice");
-        }
-
-        map.Add(guid, TypeWidgets{.fn = Widget::Widget, .const_fn = Widget::ConstWidget});
+        map.Add(
+            refl::GetStaticTypeGUID<T>(),
+            TypeWidgets{
+                .edit = [](kiki::Context& ui, std::string_view name, void* data)
+                { return EditProperty(ui, name, *static_cast<T*>(data)); },
+                .inspect =
+                    [](kiki::Context& ui, std::string_view name, const void* data)
+                {
+                    auto copy = *static_cast<const T*>(data);
+                    ui.BeginDisabled();
+                    EditProperty(ui, name, copy);
+                    ui.EndDisabled();
+                }});
     };
-
-    auto add_scalar = [&]<typename T>(const std::tuple<T>&)
-    {
-        add(std::tuple<T, ScalarPropWidget<T>>{});
-    };
-
-    auto add_vector = [&]<typename T>(const std::tuple<T>&)
-    {
-        add(std::tuple<T, VectorPropWidget<T>>{});
-    };
-
-    auto add_matrix = [&]<typename T>(const std::tuple<T>&)
-    {
-        add(std::tuple<T, MatrixPropWidget<T>>{});
-    };
-
-    add_scalar(std::tuple<float>{});
-    add_scalar(std::tuple<double>{});
-    add_scalar(std::tuple<i8>{});
-    add_scalar(std::tuple<i16>{});
-    add_scalar(std::tuple<i32>{});
-    add_scalar(std::tuple<i64>{});
-    add_scalar(std::tuple<u8>{});
-    add_scalar(std::tuple<u16>{});
-    add_scalar(std::tuple<u32>{});
-    add_scalar(std::tuple<u64>{});
-    add_vector(std::tuple<Vec2f>{});
-    add_vector(std::tuple<Vec3f>{});
-    add_vector(std::tuple<Vec4f>{});
-    add_matrix(std::tuple<Mat3f>{});
-    add_matrix(std::tuple<Mat4f>{});
-
+    add.operator()<float>();
+    add.operator()<double>();
+    add.operator()<i8>();
+    add.operator()<i16>();
+    add.operator()<i32>();
+    add.operator()<i64>();
+    add.operator()<u8>();
+    add.operator()<u16>();
+    add.operator()<u32>();
+    add.operator()<u64>();
+    add.operator()<Vec2f>();
+    add.operator()<Vec3f>();
+    add.operator()<Vec4f>();
+    add.operator()<Mat3f>();
+    add.operator()<Mat4f>();
     return map;
 }();
 
@@ -306,28 +165,31 @@ const TypeWidgets& GetTypeWidgets(const edt::GUID& guid)
     }
 
     throw ErrorHandling::RuntimeErrorWithMessage(
-        "type type \"{}\" is not supported by simple type widget feature",
+        "type \"{}\" is not supported by simple type widget feature",
         type_info->GetName());
 }
 
-bool SimpleTypeWidget(edt::GUID type_guid, std::string_view name, void* value)
+}  // namespace
+
+bool SimpleTypeWidget(kiki::Context& ui, edt::GUID type_guid, std::string_view name, void* value)
 {
-    return GetTypeWidgets(type_guid).fn(name, value);
+    return GetTypeWidgets(type_guid).edit(ui, name, value);
 }
 
-bool SimpleTypeWidget(edt::GUID type_guid, std::string_view name, const void* value)
+bool SimpleTypeWidget(kiki::Context& ui, edt::GUID type_guid, std::string_view name, const void* value)
 {
-    GetTypeWidgets(type_guid).const_fn(name, value);
+    GetTypeWidgets(type_guid).inspect(ui, name, value);
     return false;
 }
 
-void TypeIdWidget(edt::GUID type_guid, void* base, bool& value_changed)
+void TypeIdWidget(kiki::Context& ui, edt::GUID type_guid, void* base, bool& value_changed)
 {
     const refl::Type* type_info = refl::GetTypeRegistry()->FindType(type_guid);
+    ErrorHandling::Ensure(type_info != nullptr, "Unregistered reflected type");
     for (const refl::Field* field : type_info->GetFields())
     {
         void* pmember = field->GetValue(base);
-        value_changed |= SimpleTypeWidget(field->GetType()->GetGuid(), field->GetName(), pmember);
+        value_changed |= SimpleTypeWidget(ui, field->GetType()->GetGuid(), field->GetName(), pmember);
     }
 }
 

@@ -1,0 +1,4 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {"Public": ["edt"]}
+}

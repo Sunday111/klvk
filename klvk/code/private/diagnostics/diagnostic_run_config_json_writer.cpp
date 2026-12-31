@@ -51,6 +51,7 @@ nlohmann::json RunConfigJson::WriteInputEvent(const InputEvent& event)
                 result["key"] = *name;
                 result["action"] = JsonReader::NameOf(kActionNames, value.action);
             },
+            [&](const FocusLostInput&) { result["type"] = "focus_lost"; },
             [&](const TextInput& value)
             {
                 result["type"] = "text";
@@ -70,7 +71,7 @@ nlohmann::json RunConfigJson::Write(const RunConfig& config)
         result["size"] = {config.framebuffer_size->x(), config.framebuffer_size->y()};
     }
     result["show_diagnostic_window"] = config.show_diagnostic_window;
-    if (!config.initial_imgui_settings.empty()) result["initial_imgui_settings"] = config.initial_imgui_settings;
+    if (!config.initial_kiki_settings.empty()) result["initial_kiki_settings"] = config.initial_kiki_settings;
     if (config.initial_cursor_position.has_value())
     {
         result["initial_cursor_position"] = {config.initial_cursor_position->x(), config.initial_cursor_position->y()};
@@ -78,10 +79,6 @@ nlohmann::json RunConfigJson::Write(const RunConfig& config)
     if (!config.clock.frame_durations_ns.empty())
     {
         result["clock"] = {{"mode", "recorded"}, {"frame_durations_ns", config.clock.frame_durations_ns}};
-        if (!config.clock.imgui_frame_durations_seconds.empty())
-        {
-            result["clock"]["imgui_frame_durations_seconds"] = config.clock.imgui_frame_durations_seconds;
-        }
     }
     else if (config.clock.fixed_step_ns.has_value())
     {

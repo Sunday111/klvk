@@ -1,12 +1,11 @@
 #include "glfw_state.hpp"
 
 #include <GLFW/glfw3.h>
-#include <backends/imgui_impl_glfw.h>
 
 #include <stdexcept>
 
+#include "klvk/application.hpp"
 #include "klvk/window.hpp"
-#include "platform/input_mapping.hpp"
 
 namespace klvk
 {
@@ -87,43 +86,26 @@ void GlfwState::WaitEvents() const
     glfwWaitEvents();
 }
 
-bool GlfwState::InitializeImGui(Window& window) const
+void GlfwState::ConfigureUi(Window& window) const
 {
     auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
-    if (!ImGui_ImplGlfw_InitForVulkan(handle, true)) return false;
-    const float content_scale = ImGui_ImplGlfw_GetContentScaleForWindow(handle);
-    if (content_scale > 0.f)
-    {
-        ImGuiStyle& style = ImGui::GetStyle();
-        style.ScaleAllSizes(content_scale);
-        style.FontScaleDpi = content_scale;
-    }
-    glfwSetKeyCallback(
-        handle,
-        [](GLFWwindow* glfw_window, int key, int scancode, int action, int mods)
+    auto& ui = window.app_->GetUi();
+    float scale = 1.f;
+    glfwGetWindowContentScale(handle, &scale, nullptr);
+    if (scale > 0.f) ui.SetScale(scale);
+    if (window.IsPlatformInputEnabled()) ConnectClipboard(window);
+}
+
+void GlfwState::ConnectClipboard(Window& window)
+{
+    auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
+    window.app_->GetUi().SetClipboardHandlers(
+        [handle](std::string_view text) { glfwSetClipboardString(handle, std::string(text).c_str()); },
+        [handle]
         {
-            auto* target = static_cast<Window*>(glfwGetWindowUserPointer(glfw_window));
-            const auto mapped = KeyFromGlfw(key);
-            if (target && mapped &&
-                target->ConsumeReplayControl(
-                    *mapped,
-                    action == GLFW_RELEASE ? InputAction::Release : InputAction::Press))
-            {
-                return;
-            }
-            ImGui_ImplGlfw_KeyCallback(glfw_window, key, scancode, action, mods);
+            const char* text = glfwGetClipboardString(handle);
+            return std::string(text ? text : "");
         });
-    return true;
-}
-
-void GlfwState::ShutdownImGui() const
-{
-    ImGui_ImplGlfw_Shutdown();
-}
-
-void GlfwState::BeginImGuiFrame() const
-{
-    ImGui_ImplGlfw_NewFrame();
 }
 
 }  // namespace klvk

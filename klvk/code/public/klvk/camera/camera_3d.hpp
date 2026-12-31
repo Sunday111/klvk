@@ -6,6 +6,11 @@
 #include "edt/math/math.hpp"
 #include "edt/math/rotator.hpp"
 
+namespace kiki
+{
+class Context;
+}
+
 namespace klvk
 {
 
@@ -56,7 +61,7 @@ public:
     constexpr Camera3d& operator=(Camera3d&&) noexcept = default;
     constexpr Camera3d(const Vec3f& eye, const edt::Rotator& rotation) noexcept : rotation_(rotation), eye_(eye) {}
 
-    bool Widget();
+    bool Widget(kiki::Context& ui);
 
     [[nodiscard]] const edt::Rotator& GetRotation() const noexcept { return rotation_; }
     void SetRotation(const edt::Rotator& rotator) noexcept

@@ -6,6 +6,10 @@
 
 namespace klvk::events
 {
+struct OnFocusLost
+{
+};
+
 class OnWindowResize
 {
 public:
@@ -17,6 +21,17 @@ public:
 
 namespace refl
 {
+
+template <>
+struct TypeReflectionProvider<klvk::events::OnFocusLost>
+{
+    [[nodiscard]] inline constexpr static auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<klvk::events::OnFocusLost>(
+            "OnFocusLost",
+            edt::GUID::Create("53081077-7264-4C8D-B396-2DB46C764611"));
+    }
+};
 
 template <>
 struct TypeReflectionProvider<klvk::events::OnWindowResize>

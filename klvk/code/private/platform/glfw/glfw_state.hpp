@@ -21,10 +21,8 @@ public:
     void HideWindow(Window& window) const;
     void PollEvents() const;
     void WaitEvents() const;
-
-    [[nodiscard]] bool InitializeImGui(Window& window) const;
-    void ShutdownImGui() const;
-    void BeginImGuiFrame() const;
+    void ConfigureUi(Window& window) const;
+    static void ConnectClipboard(Window& window);
 
 private:
     bool initialized_ = false;

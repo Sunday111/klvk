@@ -1,7 +1,6 @@
-#include <imgui.h>
-
 #include <cmath>
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
@@ -90,9 +89,14 @@ class CurveApp : public klvk::Application
     void Tick() override
     {
         klvk::Application::Tick();
-        ImGui::SliderFloat("Spiral thickness", &spiral_.thickness, 1.f, 60.f);
-        ImGui::SliderFloat("Secondary thickness", &secondary_.thickness, 1.f, 60.f);
-        ImGui::SliderFloat("Extreme thickness", &extreme_.thickness, 10.f, 180.f);
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Curves", {.autosize = true}))
+        {
+            ui.Slider("Spiral thickness", spiral_.thickness, 1.f, 60.f).Apply(spiral_.thickness);
+            ui.Slider("Secondary thickness", secondary_.thickness, 1.f, 60.f).Apply(secondary_.thickness);
+            ui.Slider("Extreme thickness", extreme_.thickness, 10.f, 180.f).Apply(extreme_.thickness);
+        }
+        ui.EndWindow();
         UpdateExtremeCurve(GetTimeSeconds());
         const Vec2f viewport = GetWindow().GetFramebufferSize().Cast<float>();
         const float minimum_extent = viewport.Min();

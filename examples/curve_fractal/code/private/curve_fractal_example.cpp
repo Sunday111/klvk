@@ -2,13 +2,13 @@
 #define VK_NO_PROTOTYPES
 #endif
 
-#include <imgui.h>
 #include <vk_mem_alloc.h>
 
 #include <bit>
 #include <condition_variable>
 #include <edt/math/math.hpp>
 #include <edt/threading/thread_name.hpp>
+#include <kiki/ui.hpp>
 #include <mutex>
 #include <random>
 #include <string>
@@ -436,13 +436,13 @@ class CurveFractalApp : public klvk::Application
 
     void HandleInput()
     {
-        if (ImGui::GetIO().WantCaptureKeyboard) return;
+        if (GetUi().WantsKeyboard()) return;
         int right = 0;
         int up = 0;
-        if (ImGui::IsKeyDown(ImGuiKey_W)) ++up;
-        if (ImGui::IsKeyDown(ImGuiKey_S)) --up;
-        if (ImGui::IsKeyDown(ImGuiKey_D)) ++right;
-        if (ImGui::IsKeyDown(ImGuiKey_A)) --right;
+        if (GetWindow().IsKeyPressed(klvk::Key::W)) ++up;
+        if (GetWindow().IsKeyPressed(klvk::Key::S)) --up;
+        if (GetWindow().IsKeyPressed(klvk::Key::D)) ++right;
+        if (GetWindow().IsKeyPressed(klvk::Key::A)) --right;
         if (std::abs(right) + std::abs(up) == 0) return;
         Vec2f delta{};
         delta += static_cast<float>(right) * Vec2f::AxisX();
@@ -452,7 +452,7 @@ class CurveFractalApp : public klvk::Application
 
     void OnMouseScroll(const klvk::events::OnMouseScroll& event)
     {
-        if (ImGui::GetIO().WantCaptureMouse) return;
+        if (GetUi().WantsMouse()) return;
         zoom_power_ += event.value.y();
         camera_.zoom = std::max(std::pow(1.1f, zoom_power_), 0.1f);
     }

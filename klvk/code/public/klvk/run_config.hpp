@@ -31,7 +31,6 @@ struct ClockConfig
 {
     std::optional<u64> fixed_step_ns;
     std::vector<u64> frame_durations_ns;
-    std::vector<float> imgui_frame_durations_seconds;
 };
 
 struct CaptureConfig
@@ -127,7 +126,13 @@ struct TextInput
     friend bool operator==(const TextInput&, const TextInput&) = default;
 };
 
-using InputEvent = std::variant<MouseMoveInput, MouseButtonInput, MouseScrollInput, KeyInput, TextInput>;
+struct FocusLostInput
+{
+    friend bool operator==(const FocusLostInput&, const FocusLostInput&) = default;
+};
+
+using InputEvent =
+    std::variant<MouseMoveInput, MouseButtonInput, MouseScrollInput, KeyInput, TextInput, FocusLostInput>;
 
 struct InputConfig
 {
@@ -164,7 +169,7 @@ struct RunConfig
     Presentation presentation = Presentation::Visible;
     std::optional<edt::Vec2<u32>> framebuffer_size;
     std::optional<edt::Vec2f> initial_cursor_position;
-    std::string initial_imgui_settings;
+    std::string initial_kiki_settings;
     bool show_diagnostic_window = false;
     ClockConfig clock;
     std::vector<InputConfig> input;

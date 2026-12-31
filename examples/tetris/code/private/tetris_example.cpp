@@ -1,7 +1,6 @@
-#include <imgui.h>
-
 #include <edt/math/math.hpp>
 #include <edt/template/tagged_identifier.hpp>
+#include <kiki/ui.hpp>
 #include <limits>
 #include <optional>
 #include <random>
@@ -184,8 +183,8 @@ enum class KeyboardKey : u8
     Count
 };
 
-constexpr std::array<ImGuiKey, static_cast<size_t>(KeyboardKey::Count)>
-    kImGuiKeys{ImGuiKey_W, ImGuiKey_A, ImGuiKey_S, ImGuiKey_D, ImGuiKey_E, ImGuiKey_Q};
+constexpr std::array<klvk::Key, static_cast<size_t>(KeyboardKey::Count)>
+    kGameKeys{klvk::Key::W, klvk::Key::A, klvk::Key::S, klvk::Key::D, klvk::Key::E, klvk::Key::Q};
 
 struct KeyboardState
 {
@@ -457,12 +456,16 @@ class TetrisApp : public klvk::Application
 
     void UpdateKeyboardState()
     {
-        if (ImGui::GetIO().WantCaptureKeyboard) return;
+        if (GetUi().WantsKeyboard())
+        {
+            keys_ = {};
+            return;
+        }
         const float time = GetTimeSeconds();
         for (size_t index = 0; index != keys_.size(); ++index)
         {
             KeyboardState& state = keys_[index];
-            const bool down = ImGui::IsKeyDown(kImGuiKeys[index]);
+            const bool down = GetWindow().IsKeyPressed(kGameKeys[index]);
             state.changed = down != state.is_down;
             if (state.changed)
             {

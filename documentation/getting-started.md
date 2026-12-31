@@ -88,8 +88,8 @@ int main(int argc, char** argv)
 }
 ```
 
-Calling the base lifecycle methods preserves klvk's own frame and ImGui work. Use `RunWithArguments` rather than
-`Run` when the executable should accept [run, record, and replay commands](diagnostics.md).
+The base lifecycle methods manage frame recording and [Kiki UI](kiki.md). Use `RunWithArguments` to accept
+[run, record, and replay commands](diagnostics.md).
 
 ## Build and run
 

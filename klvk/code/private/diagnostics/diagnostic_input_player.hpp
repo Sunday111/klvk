@@ -16,8 +16,6 @@ public:
     void Finish();
 
 private:
-    void ApplyModifier(Key key);
-
     Window& window_;
 };
 
