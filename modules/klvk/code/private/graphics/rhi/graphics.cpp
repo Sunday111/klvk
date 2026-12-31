@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #include "graphics_state.hpp"
@@ -31,13 +32,20 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
     if (!(origin.x() >= 0 && origin.y() >= 0 && extent.x() > 0 && extent.y() > 0 &&
           origin.x() + extent.x() < max_coordinate && origin.y() + extent.y() < max_coordinate))
         throw std::invalid_argument("Invalid viewport rectangle");
-    const auto x = static_cast<int>(origin.x()), y = static_cast<int>(origin.y());
-    const auto w = static_cast<u32>(extent.x()), h = static_cast<u32>(extent.y());
+    // Include only pixel centres in the half-open viewport. Round both edges independently.
+    const auto edge = [](float coordinate)
+    {
+        return static_cast<i32>(std::ceil(coordinate - .5f));
+    };
+    const auto x = edge(origin.x()), y = edge(origin.y());
+    const auto w = static_cast<u32>(edge(origin.x() + extent.x()) - x);
+    const auto h = static_cast<u32>(edge(origin.y() + extent.y()) - y);
     if (app.IsOpenGL())
     {
-        const auto bottom =
-            state_->target ? y : static_cast<int>(app.GetWindow().GetHeight()) - static_cast<int>(h) - y;
-        gl::Viewport(x, bottom, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+        const auto height = static_cast<i32>(app.GetWindow().GetHeight());
+        const auto bottom = state_->target ? y : height - static_cast<i32>(h) - y;
+        const float gl_y = state_->target ? origin.y() : static_cast<float>(height) - (origin.y() + extent.y());
+        gl::ViewportIndexedf(0, origin.x(), gl_y, extent.x(), extent.y());
         gl::Enable(GL_SCISSOR_TEST);
         gl::Scissor(x, bottom, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
     }
