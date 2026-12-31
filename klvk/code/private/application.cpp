@@ -22,6 +22,7 @@
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/kiki/renderer.hpp"
+#include "klvk/kiki/style.hpp"
 #include "klvk/platform/os/os.hpp"
 #include "klvk/reflection/register_types.hpp"
 #include "klvk/timing/timer_manager.hpp"
@@ -348,6 +349,8 @@ void Application::Initialize()
     if (realize_hidden_x11) state_->glfw_.HideWindow(*state_->window_);
     state_->CreateFrames();
 
+    state_->ui_.SetDefaultStyle(
+        KikiStyleSchema{}.Load(GetContentDir() / "kiki" / "style.json", KikiStyleMode::Complete));
     state_->ui_renderer_ = std::make_unique<KikiRenderer>(*this);
     state_->ui_.SetFont(*state_->ui_renderer_);
     if (!state_->run_config_ || (state_->input_record_path_ && state_->run_config_->initial_kiki_settings.empty()))

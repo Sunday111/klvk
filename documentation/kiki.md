@@ -3,7 +3,7 @@
 Kiki is a C++23 widget library. Link the `kiki` module for a CPU-only interface with an `edt` dependency.
 Link `klvk` for an application that supplies window events, font measurement, texture registration and Vulkan
 drawing. Both use [`kiki::Context`](../kiki/code/public/kiki/ui.hpp). Each context owns its widget tree, input
-state and theme.
+state and styles.
 
 ## Create a panel once
 
@@ -81,13 +81,117 @@ a button whose caption changes while its identity stays the same.
   takes a row count, viewport size, row height and a callback that paints a row by index.
 - Use `SameLine()` to place the next control beside the previous one. `BeginTable` takes relative column
   weights. The first cell is ready immediately. Call `NextColumn()` to advance and `EndTable()` to finish.
-- Set `Context::theme` colors per context. `SetScale` adjusts the UI scale. Pair `PushFontScale` with
+- `SetScale` adjusts the UI scale. Pair `PushFontScale` with
   `PopFontScale` to change text size locally.
 - Use `WantsMouse()` and `WantsKeyboard()` before acting on [input](input-events-timers.md) in the scene.
   `WantsText()` reports text entry. Use framebuffer pixels for cursor and window positions.
 
 The klvk helpers `SimpleTypeWidget` and `TransformWidget` compose controls for reflected values and transforms.
 Their first argument is a reference to the context.
+
+## Styles
+
+Every klvk application loads [`content/kiki/style.json`](../klvk/content/kiki/style.json) from the
+executable's content directory during initialisation. That file supplies the complete default style.
+The CPU-only library has no file or JSON dependency. A standalone host can call `SetDefaultStyle` or
+use the fallback values in [the typed keys](../kiki/code/public/kiki/style.hpp).
+
+Each property resolves independently. A widget's own setting wins, followed by the nearest ancestor,
+the context override, the loaded defaults and finally the key's fallback. All children inherit from
+their parent. A button override therefore has no effect on its siblings. Use `ui.Get(key)` to read
+the effective value during measurement or painting. `ui.Pixels(key)` applies the UI scale to a distance.
+
+```cpp
+#include <klvk/kiki/style.hpp>
+
+// After Application::Initialize(), with the Paper override staged by the Markdown example
+auto& ui = GetUi();
+auto custom = klvk::KikiStyleSchema{}.Load(GetContentDir() / "markdown" / "paper.json");
+ui.SetStyleOverride(custom);
+
+auto& button = ui.tree.Get(panel.Add<kiki::Button>("Save"));
+kiki::Style highlight;
+highlight.Set(kiki::style::Field, {24, 95, 114}).Set(kiki::style::FontSize, 18.f);
+button.SetStyleOverride(highlight);
+```
+
+Style objects are copy-on-write snapshots. Each setter replaces that layer. To edit it, take a copy
+with `StyleOverride()`, call `Set` or `Unset`, then pass it back. `SetStyleOverride({})` clears the
+layer. Use `auto scope = ui.WithStyle(highlight);` inside a local block for immediate controls.
+The previous style returns when the guard leaves scope. This replaces the old `Context::theme` field.
+
+The [Paper example](../examples/markdown/content/markdown/paper.json) supplies a partial override.
+Colour channels are RGB or RGBA integers in the range 0–255. Distances use logical pixels.
+`line_height` and the six heading sizes are multipliers. Invalid values, duplicate keys and unknown
+names produce an error. Load a replacement first and install it only after successful validation.
+Use `KikiStyleMode::Complete` to require every property in the schema.
+
+A widget library can declare its own keys without changing Kiki. Declare a key once. Copies keep its
+identity. Values must be copyable and equality comparable. Set the impact to `Paint` if the value
+cannot change measurement. The default impact is `Layout`. Changing a layout property on a widget
+invalidates its descendants and the path back to the root. A colour-only change preserves measurement
+and wrapping caches.
+
+```cpp
+inline const kiki::StyleKey<float> MeterWidth{120.f, kiki::StyleImpact::Layout, kiki::style::Positive};
+inline const kiki::StyleKey<kiki::Color> MeterFill{{26, 167, 185}, kiki::StyleImpact::Paint};
+
+// Optional JSON bindings in the host
+klvk::KikiStyleSchema schema;
+schema.Bind("meter.width", MeterWidth);
+schema.Bind("meter.fill", MeterFill);
+auto style = schema.Parse(R"({"meter":{"width":180,"fill":[45,130,150]}})");
+```
+
+For other value types, pass a decoder as the third argument to `Bind`. It receives a
+`const nlohmann::json&` and must return an owning value of exactly the key's type. JSON names stay in the host.
+The context resolves global styles when they change and checks active local overrides during drawing.
+
+## Markdown
+
+Run `yae run klvk_markdown_example` from a consumer project to try the
+[live editor](../examples/markdown/code/private/markdown_example.cpp). Edit the source and watch the
+preview update. The windows scroll independently and stack when the framebuffer is narrow. **Paper**
+switches the context style. The source editor and selected page button keep their local overrides.
+Both pages keep edits in memory until the example exits. Links only switch between these two pages.
+
+```cpp
+#include <kiki/markdown.hpp>
+#include <kiki/text_area.hpp>
+
+auto& editor = tree.Get(source.Add<kiki::TextArea>("source", "# Controls\n\nPress **Space** to pause."));
+auto document = kiki::BuildMarkdown(preview, editor.GetText());
+editor.OnChange([&tree, &preview, &document, &editor](std::string_view text)
+{
+    if (editor.ScrollOffset() <= 0) preview.ScrollToTop();
+    tree.Destroy(document.root);
+    document = kiki::BuildMarkdown(preview, text);
+});
+```
+
+Keep the captured objects alive for the callback's lifetime. Create the source window before the
+preview to see edits in the same frame. This example rebuilds the preview subtree on each edit.
+An application with a block model can retain handles and call `SetRuns` on changed paragraphs.
+
+`TextArea` wraps at the available width, accepts multiline paste and inserts a line break on Enter. Escape restores
+the text from the start of the edit.
+`SetText` replaces the source programmatically without firing `OnChange`.
+
+For a custom presentation, include [`kiki/markdown_document.hpp`](../kiki/code/public/kiki/markdown_document.hpp)
+and call `ParseMarkdown(source)`. The returned blocks own their text, list markers and link targets.
+They contain no widget handles or styling decisions. You can inspect them, transform them or pass
+the document to `BuildMarkdown`. The builder creates a `Column` with a `RichText` or `Separator`
+handle in `document.blocks` for each input block. Consecutive list items share a nested column.
+You can change one block with `SetRuns`, `SetFormat` or `SetStyleOverride` and use `RichText` independently
+of Markdown. Destroying `document.root` retires the entire subtree.
+
+Pass an optional link callback to `BuildMarkdown` or set `RichText::OnLink`. Kiki passes a target
+view valid during the callback. Use bare destinations without whitespace, brackets or parentheses.
+The host decides which destinations it accepts.
+
+The parser supports ATX headings, paragraphs, flat ordered and unordered lists, single-line quotes,
+horizontal rules, backtick fences, inline code, strong text, emphasis, strikethrough and inline links.
+Emphasis uses a colour. HTML execution, images, nested formatting and full CommonMark are outside this subset.
 
 ## Build a custom widget
 
@@ -110,7 +214,7 @@ private:
 
     void Paint(kiki::Context& ui) override
     {
-        ui.Text(GetLabel(), ui.theme.text);
+        ui.Text(GetLabel());
         ui.Progress(fraction, "");
     }
 };
@@ -142,5 +246,6 @@ Texture identifiers belong to the renderer that registered them.
 Use `GetUi().tree.Stats()` to inspect the number of widgets measured and painted in a frame.
 `GetUiRenderer().GetQuadCount()` and `GetUiRenderer().GetDrawCallCount()` expose the geometry and batching costs.
 
-Run `yae run kiki_test` from a project consuming klvk. See the [gallery and benchmark](kiki-gallery.md)
+Run `yae run kiki_test` for CPU widget and editing checks. Run `yae run klvk_kiki_style_test` from a
+consumer project to check the staged style and JSON validation. See the [gallery and benchmark](kiki-gallery.md)
 for interactive and performance checks.

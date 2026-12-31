@@ -3,6 +3,7 @@ include(set_compiler_options)
 include(yae_debug_info_compression)
 set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/markdown_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/tree_test.cpp)
 add_executable(kiki_test ${module_source_files})
 set_generic_compiler_options(kiki_test PRIVATE)

@@ -12,6 +12,7 @@ struct Rect
 struct Color
 {
     uint8_t r{}, g{}, b{}, a = 255;
+    bool operator==(const Color&) const = default;
 };
 struct TextureId
 {

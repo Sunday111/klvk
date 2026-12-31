@@ -139,7 +139,7 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
     if (typing && state->id)
         DrawBuffer(*state, field, valid);
     else
-        Label(field, format(result.value), theme.text);
+        Label(field, format(result.value), Get(style::Text));
     result.changed = (result.value < value || result.value > value);
     return result;
 }

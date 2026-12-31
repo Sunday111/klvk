@@ -33,6 +33,7 @@ Start with `minimal_quad`, then choose `textured_quad` for resource binding or `
 | `klvk_curve_fractal_example` | Large curve generation, accumulation, offscreen rendering, and compositing. |
 | `klvk_painter2d_example` | Instanced sprites, procedural masks, shapes, and 2D composition. |
 | `klvk_kiki_example` | [Orbit editor](kiki-gallery.md), a persistent Kiki inspector with live preview and undo. |
+| `klvk_markdown_example` | [Kiki Markdown editor](kiki.md#markdown) with a live preview, linked pages and switchable styles. |
 | `klvk_falling_sand_example` | Grid simulation, `Camera2d`, pointer interaction, and instanced rendering. |
 | `klvk_pendulum_example` | A small simulation combining sprites and curve trails. |
 | `klvk_tetris_example` | A complete keyboard-driven application using instanced sprites and timers. |

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -13,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "kiki/draw.hpp"
+#include "kiki/style.hpp"
 
 namespace kiki
 {
@@ -54,6 +55,8 @@ public:
     void SetEnabled(bool enabled) { enabled_ = enabled; }
     void SetLabel(std::string_view text);
     void SetWidth(float pixels);
+    void SetStyleOverride(Style);
+    [[nodiscard]] Style StyleOverride() const { return style_; }
     [[nodiscard]] std::string_view GetLabel() const noexcept { return label_; }
     [[nodiscard]] bool Visible() const noexcept { return visible_; }
     [[nodiscard]] bool Enabled() const noexcept { return enabled_; }
@@ -63,8 +66,10 @@ protected:
     virtual Vec2f Measure(Context& ui);
     virtual void Paint(Context& ui) = 0;
     void InvalidateLayout();
+    void UpdatePreferredSize(Vec2f size);
 
 private:
+    Style style_;
     Tree* tree_{};
     Widget* parent_{};
     std::vector<size_t> children_;
@@ -81,12 +86,13 @@ public:
     using Widget::Widget;
     template <std::derived_from<Widget> T, class... Args>
     Handle<T> Add(Args&&... args);
+    [[nodiscard]] Tree& GetTree();
 
 protected:
     void Paint(Context& ui) override;
-    void DrawChildren(Context& ui, bool horizontal = false);
+    void DrawChildren(Context& ui, bool horizontal = false, float gap = 0);
     Vec2f Measure(Context& ui) override;
-    Vec2f MeasureChildren(bool horizontal = false);
+    Vec2f MeasureChildren(bool horizontal = false, float gap = 0);
 };
 class Window final : public Container
 {
@@ -95,10 +101,12 @@ public:
     Window(std::string_view label, const WindowOptions& options);
     ~Window() override;
     WindowOptions& Options() noexcept;
+    void ScrollToTop() noexcept { reset_scroll_ = true; }
 
 private:
     void Paint(Context& ui) override;
     std::unique_ptr<WindowOptions> options_;
+    bool reset_scroll_{};
 };
 class Row final : public Container
 {
@@ -113,6 +121,18 @@ class Column final : public Container
 {
 public:
     using Container::Container;
+    explicit Column(StyleKey<float> gap) : gap_(gap) {}
+
+private:
+    std::optional<StyleKey<float>> gap_;
+    Vec2f Measure(Context& ui) override;
+    void Paint(Context& ui) override;
+};
+class Separator final : public Widget
+{
+private:
+    Vec2f Measure(Context& ui) override;
+    void Paint(Context& ui) override;
 };
 class Grid final : public Container
 {
@@ -303,22 +323,24 @@ private:
     size_t Insert(Widget* parent, std::unique_ptr<Widget> value);
     void Retire(Widget& widget);
     void Collect();
+    friend class Widget;
+    void InvalidateSubtree(Widget& widget);
     void Measure(Context& ui, Widget& widget);
-    Vec2f MeasureChildren(Widget& parent, bool horizontal, std::span<const float> weights = {});
-    void Draw(Context& ui, Widget& widget, bool horizontal, bool table = false);
+    Vec2f MeasureChildren(Widget& parent, bool horizontal, std::span<const float> weights = {}, float gap = 0);
+    void Draw(Context& ui, Widget& widget, bool horizontal, bool table = false, float gap = 0);
     uint64_t identity_;
     std::vector<Slot> slots_;
     std::vector<size_t> roots_, free_, retired_;
     TreeStats stats_;
     Vec2f extent_{};
-    float line_height_{};
+    float line_height_{}, pixel_size_{};
+    std::vector<Style> outer_styles_;
     bool drawing_{};
 };
 
 template <std::derived_from<Widget> T, class... Args>
 Handle<T> Container::Add(Args&&... args)
 {
-    if (!tree_) throw std::logic_error("The container must be attached to a tree");
-    return tree_->Attach<T>(this, std::forward<Args>(args)...);
+    return GetTree().Attach<T>(this, std::forward<Args>(args)...);
 }
 }  // namespace kiki

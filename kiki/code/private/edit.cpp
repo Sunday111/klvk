@@ -1,27 +1,9 @@
 #include <kiki/ui.hpp>
 
+#include "text_edit.hpp"
+
 namespace kiki
 {
-namespace
-{
-bool Continuation(char c)
-{
-    return (static_cast<unsigned char>(c) & 0xc0) == 0x80;
-}
-size_t Previous(std::string_view text, size_t i)
-{
-    if (i) --i;
-    while (i && Continuation(text[i])) --i;
-    return i;
-}
-size_t Next(std::string_view text, size_t i)
-{
-    if (i < text.size()) ++i;
-    while (i < text.size() && Continuation(text[i])) ++i;
-    return i;
-}
-}  // namespace
-
 long double
 Context::SliderPosition(long double input, long double low, long double high, bool logarithmic, bool inverse)
 {
@@ -77,26 +59,28 @@ void Context::StartEdit(uint64_t id, View text, bool typing)
 
 Rect Context::DrawEditBackground(uint64_t id, Rect bounds, View label, float fraction)
 {
-    Fill(bounds, Hovered() ? theme.hover : theme.field);
+    Fill(bounds, Hovered() ? Get(style::Hover) : Get(style::Field));
     if (fraction > 0)
     {
         Rect bar = bounds;
         bar.size.x() *= fraction;
-        Fill(bar, theme.accent);
+        Fill(bar, Get(style::Accent));
     }
     if (Focused(id))
     {
         Rect underline = bounds;
-        underline.size.y() = 2.f * Scale();
+        underline.size.y() = Pixels(style::FocusThickness);
         underline.position.y() += bounds.size.y() - underline.size.y();
-        Fill(underline, theme.text);
+        Fill(underline, Get(style::Text));
     }
     const auto title = Visible(label);
     if (!title.empty())
     {
         Rect area = bounds;
-        area.size.x() = std::min(bounds.size.x() * .62f, Measure(title).x() + 15 * Scale());
-        Label(area, title, theme.text);
+        area.size.x() = std::min(
+            bounds.size.x() * Get(style::FieldLabelFraction),
+            Measure(title).x() + std::max(Pixels(style::FieldLabelPadding), Pixels(style::LabelPadding)));
+        Label(area, title, Get(style::Text));
         bounds.position.x() += area.size.x();
         bounds.size.x() -= area.size.x();
     }
@@ -110,15 +94,14 @@ void Context::EditString(EditorState& state, Rect bounds, bool started)
     auto& caret = state.caret;
     auto& anchor = state.anchor;
     const bool shift = KeyDown(Key::LeftShift) || KeyDown(Key::RightShift);
-    const bool ctrl = KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl);
     if (!started && (Pressed(state.id) || (Held(state.id) && std::abs(MouseDelta().x()) > 0)))
     {
-        const float x = MousePosition().x() - bounds.position.x() - Scale() * 5;
+        const float x = MousePosition().x() - bounds.position.x() - Pixels(style::LabelPadding);
         caret = state.first;
         float pen = 0;
         while (caret < text.size())
         {
-            const size_t end = Next(text, caret);
+            const size_t end = detail::Next(text, caret);
             const float width = Measure(View(text).substr(caret, end - caret)).x();
             if (pen + width * .5f > x) break;
             pen += width;
@@ -126,81 +109,37 @@ void Context::EditString(EditorState& state, Rect bounds, bool started)
         }
         if (Pressed(state.id) && !shift) anchor = caret;
     }
-    auto erase = [&]
-    {
-        auto a = std::min(caret, anchor);
-        text.erase(a, std::max(caret, anchor) - a);
-        anchor = caret = a;
-    };
-    auto move = [&](size_t pos)
-    {
-        caret = pos;
-        if (!shift) anchor = pos;
-    };
-    if (ctrl && KeyPressed(Key::A))
-    {
-        anchor = 0;
-        caret = text.size();
-    }
-    if (KeyPressed(Key::Home)) move(0);
-    if (KeyPressed(Key::End)) move(text.size());
-    if (KeyPressed(Key::LeftArrow)) move(!shift && anchor != caret ? std::min(anchor, caret) : Previous(text, caret));
-    if (KeyPressed(Key::RightArrow)) move(!shift && anchor != caret ? std::max(anchor, caret) : Next(text, caret));
-    if (ctrl && (KeyPressed(Key::C) || KeyPressed(Key::X)) && anchor != caret)
-    {
-        const size_t a = std::min(caret, anchor);
-        SetClipboard(View(text).substr(a, std::max(caret, anchor) - a));
-        if (KeyPressed(Key::X)) erase();
-    }
-    if (KeyPressed(Key::Backspace))
-    {
-        if (anchor == caret) anchor = Previous(text, caret);
-        erase();
-    }
-    if (KeyPressed(Key::Delete))
-    {
-        if (anchor == caret) anchor = Next(text, caret);
-        erase();
-    }
-    auto insert = [&](View addition)
-    {
-        addition = addition.substr(0, addition.find_first_of("\n\r"));
-        if (addition.empty()) return;
-        erase();
-        text.insert(caret, addition);
-        caret += addition.size();
-        anchor = caret;
-    };
-    if (ctrl && KeyPressed(Key::V)) insert(Clipboard());
-    if (!ctrl) insert(Characters());
+    for (const auto& event : EditEvents()) detail::ApplyEdit(*this, event, text, caret, anchor, false);
 }
 
 void Context::DrawBuffer(EditorState& state, Rect bounds, bool valid)
 {
     const View text = state.buffer;
-    const float width = std::max(0.f, bounds.size.x() - Scale() * 12);
+    const float width = std::max(0.f, bounds.size.x() - 2 * (Pixels(style::LabelPadding) + Scale()));
     auto& first = state.first;
     first = state.caret;
     float cursor = 0;
     while (first)
     {
-        auto i = Previous(text, first);
+        auto i = detail::Previous(text, first);
         float advance = Measure(text.substr(i, first - i)).x();
         if (cursor + advance > width) break;
         first = i;
         cursor += advance;
     }
-    const float left = bounds.position.x() + Scale() * 5;
+    const float left = bounds.position.x() + Pixels(style::LabelPadding);
     if (state.anchor != state.caret)
     {
         const size_t edge = std::max(first, state.anchor);
         const float x = std::min(width, Measure(text.substr(first, edge - first)).x());
         Fill(
             {{left + std::min(cursor, x), bounds.position.y()}, {std::abs(x - cursor), bounds.size.y()}},
-            theme.accent);
+            Get(style::Accent));
     }
-    Label(bounds, text.substr(first), valid ? theme.text : Color{255, 122, 110});
-    Fill({{left + cursor, bounds.position.y() + Scale() * 3}, {Scale(), bounds.size.y() - Scale() * 6}}, theme.text);
+    Label(bounds, text.substr(first), valid ? Get(style::Text) : Get(style::Invalid));
+    Fill(
+        {{left + cursor, bounds.position.y() + Scale() * 3}, {Scale(), bounds.size.y() - Scale() * 6}},
+        Get(style::Text));
 }
 
 EditResult<std::string> Context::InputText(View label, View value)
@@ -236,7 +175,7 @@ EditResult<std::string> Context::InputText(View label, View value)
             return result;
         }
     }
-    Label(field, result.value, theme.text);
+    Label(field, result.value, Get(style::Text));
     return result;
 }
 
@@ -262,4 +201,5 @@ EditResult<edt::Vec3f> Context::ColorEdit(View label, edt::Vec3f value)
     PopId();
     return result;
 }
+
 }  // namespace kiki
