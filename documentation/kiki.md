@@ -295,5 +295,5 @@ Use `GetUi().tree.Stats()` to inspect the number of widgets measured and painted
 `GetUiRenderer().GetQuadCount()` and `GetUiRenderer().GetDrawCallCount()` expose the geometry and batching costs.
 
 Run `yae run kiki_test` for CPU widget and editing checks. Run `yae run klvk_kiki_style_test` from a
-consumer project to check the staged style and JSON validation. See the [gallery and benchmark](kiki-gallery.md)
-for interactive and performance checks.
+consumer project to check the staged style and JSON validation. See the [gallery](kiki-gallery.md)
+for interactive checks.
