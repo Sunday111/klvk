@@ -4,6 +4,7 @@
         "Public": [
             "ass",
             "clip",
+            "klvk_image",
             "edt",
             "fmtlib",
             "refl",
@@ -19,8 +20,7 @@
             "glfw",
             "spdlog",
             "slang",
-            "freetype",
-            "stb"
+            "freetype"
         ]
     },
     "ExtraCMakeFiles": [

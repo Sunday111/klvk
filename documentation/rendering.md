@@ -66,8 +66,8 @@ for the relevant fence before overwriting them.
 ## Textures
 
 `Texture` owns a sampled 2D image, VMA allocation, image view, and sampler. Factory functions create single-channel
-`R8`, linear four-channel `RGBA8`, encoded-image, or initially empty `R8` textures. Encoded images can be PNG, JPEG,
-BMP, TGA, GIF, PSD, HDR, PIC, or PNM; decoding failure returns null.
+`R8`, linear four-channel `RGBA8`, encoded-image, or initially empty `R8` textures. The [image decoder](image-decoding.md) reads PNG, JPEG and binary PPM.
+Texture creation requests RGBA8 and returns null on decoding failure.
 
 `RecordRegionUpdates` batches rectangular writes from a staging buffer under one transition pair. It is safe only when
 the updated regions are not still sampled by unfinished frames. Append-only allocation, as used by `GlyphAtlas`, meets
