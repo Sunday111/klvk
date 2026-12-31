@@ -45,6 +45,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/pipeline.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/render_target.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/resources.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/rhi/vertex_stream.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_coordinator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/graphics/shader/shader_cache_coordinator.hpp
