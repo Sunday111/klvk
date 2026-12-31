@@ -9,7 +9,11 @@ struct PushConstants
     float4 color;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 static const float2 kCorners[6] = {
     float2(-1, -1),
@@ -27,8 +31,14 @@ struct VertexOutput
 };
 
 [shader("vertex")]
+#ifdef KLVK_OPENGL
+VertexOutput main()
+{
+    const uint vertex_index = klvkVertexID();
+#else
 VertexOutput main(uint vertex_index: SV_VertexID)
 {
+#endif
     VertexOutput output;
     output.position = float4(pc.translation + (kCorners[vertex_index] * pc.scale), 0.0, 1.0);
     output.color = pc.color;

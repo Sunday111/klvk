@@ -31,6 +31,21 @@ void GlfwState::Uninitialize()
     initialized_ = false;
 }
 
+void GlfwState::ConfigureForOpenGL(bool hidden)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    if (hidden)
+    {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
+}
+
 bool GlfwState::ConfigureForVulkan(bool hidden)
 {
     glfwDefaultWindowHints();
@@ -68,12 +83,12 @@ edt::Vec2f GlfwState::GetPrimaryMonitorContentScale() const
 
 void GlfwState::ShowWindow(Window& window) const
 {
-    glfwShowWindow(static_cast<GLFWwindow*>(window.GetPlatformHandle()));
+    glfwShowWindow(Handle(window));
 }
 
 void GlfwState::HideWindow(Window& window) const
 {
-    glfwHideWindow(static_cast<GLFWwindow*>(window.GetPlatformHandle()));
+    glfwHideWindow(Handle(window));
 }
 
 void GlfwState::PollEvents() const
@@ -88,7 +103,7 @@ void GlfwState::WaitEvents() const
 
 void GlfwState::ConfigureUi(Window& window) const
 {
-    auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
+    auto* handle = Handle(window);
     auto& ui = window.app_->GetUi();
     float scale = 1.f;
     glfwGetWindowContentScale(handle, &scale, nullptr);
@@ -98,7 +113,7 @@ void GlfwState::ConfigureUi(Window& window) const
 
 void GlfwState::ConnectClipboard(Window& window)
 {
-    auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
+    auto* handle = Handle(window);
     window.app_->GetUi().SetClipboardHandlers(
         [handle](std::string_view text) { glfwSetClipboardString(handle, std::string(text).c_str()); },
         [handle]

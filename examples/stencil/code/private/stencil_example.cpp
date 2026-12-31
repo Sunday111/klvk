@@ -3,10 +3,7 @@
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -14,7 +11,7 @@ namespace
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
-// Matches the push constant block in star_winding.vert and cover.vert.
+// Matches the constant block in star_winding.vert and cover.vert.
 struct PushConstants
 {
     Vec2f translation{};
@@ -37,6 +34,13 @@ constexpr u32 kEvenOddWriteMask = 0x01;
 // wound twice, so it is inside under the non-zero rule and a hole under even-odd.
 class StencilApp : public klvk::Application
 {
+    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    {
+        klvk::rhi::Requirements requirements;
+        requirements[klvk::rhi::Feature::Stencil] = true;
+        return requirements;
+    }
+
     void Initialize() override
     {
         klvk::Application::Initialize();
@@ -46,99 +50,68 @@ class StencilApp : public klvk::Application
         GetWindow().SetSize(1000, 500);
         GetWindow().SetTitle("Stencil");
 
-        klvk::DeviceContext& context = GetDeviceContext();
-
-        const vk::PushConstantRange push_constant_range =
-            vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eVertex).setSize(sizeof(PushConstants));
-        pipeline_layout_ = klvk::PipelineLayout{context, {}, std::span{&push_constant_range, 1}};
-
-        const std::filesystem::path shader_dir = GetShaderDir() / "stencil";
-
-        auto build_winding_pipeline = [&](vk::StencilOp pass_op, vk::StencilOp back_pass_op)
+        using enum klvk::rhi::StencilOp;
+        const auto shader_dir = GetShaderDir() / "stencil";
+        auto winding = [&](klvk::rhi::Stencil stencil)
         {
-            const vk::StencilOpState front = vk::StencilOpState{}
-                                                 .setFailOp(vk::StencilOp::eKeep)
-                                                 .setPassOp(pass_op)
-                                                 .setDepthFailOp(vk::StencilOp::eKeep)
-                                                 .setCompareOp(vk::CompareOp::eAlways);
-            const vk::StencilOpState back = vk::StencilOpState{}
-                                                .setFailOp(vk::StencilOp::eKeep)
-                                                .setPassOp(back_pass_op)
-                                                .setDepthFailOp(vk::StencilOp::eKeep)
-                                                .setCompareOp(vk::CompareOp::eAlways);
-            return klvk::GraphicsPipelineBuilder(*this)
-                .Layout(pipeline_layout_)
-                .VertexShaderFile(shader_dir / "star_winding.vert.slang")
-                .FragmentShaderFile(shader_dir / "star_winding.frag.slang")
-                .StencilTest(front, back)
-                .DynamicStencilMasks()
-                .ColorWriteMask({})
-                .Build();
+            return gpu_.CreatePipeline({
+                .vertex = shader_dir / "star_winding.vert.slang",
+                .fragment = shader_dir / "star_winding.frag.slang",
+                .constant_bytes = sizeof(PushConstants),
+                .stencil = stencil,
+                .color_write = false,
+            });
         };
+        // Front and back faces cancel for signed winding. Parity toggles a single bit instead.
+        non_zero_pipeline_ = winding({
+            .compare = klvk::rhi::StencilCompare::Always,
+            .front_pass = IncrementWrap,
+            .back_pass = DecrementWrap,
+            .write_mask = kNonZeroWriteMask,
+        });
+        even_odd_pipeline_ = winding({
+            .compare = klvk::rhi::StencilCompare::Always,
+            .front_pass = Invert,
+            .back_pass = Invert,
+            .write_mask = kEvenOddWriteMask,
+        });
 
-        // Front and back faces cancel, so the sum over overlapping loops is the
-        // signed winding number.
-        non_zero_pipeline_ = build_winding_pipeline(vk::StencilOp::eIncrementAndWrap, vk::StencilOp::eDecrementAndWrap);
-        even_odd_pipeline_ = build_winding_pipeline(vk::StencilOp::eInvert, vk::StencilOp::eInvert);
-
-        // Anything the winding pass marked is painted and reset in one operation,
-        // so the next shape starts from a clean stencil without another clear.
-        const vk::StencilOpState cover = vk::StencilOpState{}
-                                             .setFailOp(vk::StencilOp::eZero)
-                                             .setPassOp(vk::StencilOp::eZero)
-                                             .setDepthFailOp(vk::StencilOp::eZero)
-                                             .setCompareOp(vk::CompareOp::eNotEqual);
-        cover_pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                              .Layout(pipeline_layout_)
-                              .VertexShaderFile(shader_dir / "cover.vert.slang")
-                              .FragmentShaderFile(shader_dir / "cover.frag.slang")
-                              .StencilTest(cover, cover)
-                              .DynamicStencilMasks()
-                              .Build();
+        // Reset every covered stencil value so the next shape starts with a clean slate.
+        cover_pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "cover.vert.slang",
+            .fragment = shader_dir / "cover.frag.slang",
+            .constant_bytes = sizeof(PushConstants),
+            .stencil =
+                {.compare = klvk::rhi::StencilCompare::NotEqual,
+                 .front_pass = Zero,
+                 .back_pass = Zero,
+                 .fail = Zero,
+                 .depth_fail = Zero},
+        });
     }
 
-    void DrawStar(const PushConstants& push_constants, vk::Pipeline winding_pipeline, u32 winding_write_mask)
+    void DrawStar(const PushConstants& push_constants, const klvk::rhi::Pipeline& winding_pipeline)
     {
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(push_constants),
-            &push_constants);
-
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, winding_pipeline);
-        command_buffer.setStencilCompareMask(vk::StencilFaceFlagBits::eFrontAndBack, 0xFF);
-        command_buffer.setStencilWriteMask(vk::StencilFaceFlagBits::eFrontAndBack, winding_write_mask);
-        command_buffer.setStencilReference(vk::StencilFaceFlagBits::eFrontAndBack, 0);
-        command_buffer.draw(kWindingVertexCount, 1, 0, 0);
-
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, cover_pipeline_.get());
-        command_buffer.setStencilCompareMask(vk::StencilFaceFlagBits::eFrontAndBack, winding_write_mask);
-        command_buffer.setStencilWriteMask(vk::StencilFaceFlagBits::eFrontAndBack, 0xFF);
-        command_buffer.setStencilReference(vk::StencilFaceFlagBits::eFrontAndBack, 0);
-        command_buffer.draw(kCoverVertexCount, 1, 0, 0);
+        const auto bytes = std::as_bytes(std::span{&push_constants, 1});
+        gpu_.SetPipeline(winding_pipeline);
+        gpu_.SetConstants(bytes);
+        gpu_.Draw(kWindingVertexCount);
+        gpu_.SetPipeline(cover_pipeline_);
+        gpu_.SetConstants(bytes);
+        gpu_.Draw(kCoverVertexCount);
     }
 
     void Tick() override
     {
         klvk::Application::Tick();
 
-        DrawStar(
-            {.translation = {-0.5f, 0.f}, .scale = 0.4f, .color = {0.35f, 0.75f, 1.f, 1.f}},
-            non_zero_pipeline_.get(),
-            kNonZeroWriteMask);
-        DrawStar(
-            {.translation = {0.5f, 0.f}, .scale = 0.4f, .color = {1.f, 0.6f, 0.25f, 1.f}},
-            even_odd_pipeline_.get(),
-            kEvenOddWriteMask);
+        DrawStar({.translation = {-0.5f, 0.f}, .scale = 0.4f, .color = {0.35f, 0.75f, 1.f, 1.f}}, non_zero_pipeline_);
+        DrawStar({.translation = {0.5f, 0.f}, .scale = 0.4f, .color = {1.f, 0.6f, 0.25f, 1.f}}, even_odd_pipeline_);
     }
 
 private:
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline non_zero_pipeline_;
-    vk::UniquePipeline even_odd_pipeline_;
-    vk::UniquePipeline cover_pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    klvk::rhi::Pipeline non_zero_pipeline_, even_odd_pipeline_, cover_pipeline_;
 };
 
 void Main(int argc, char** argv)

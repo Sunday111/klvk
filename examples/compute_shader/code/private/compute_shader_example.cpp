@@ -6,7 +6,6 @@
 #include <optional>
 #include <string>
 
-#include "edt/functional/on_scope_leave.hpp"
 #include "edt/math/rotator.hpp"
 #include "klvk/application.hpp"
 #include "klvk/camera/camera_3d.hpp"
@@ -14,16 +13,9 @@
 #include "klvk/events/event_listener_method.hpp"
 #include "klvk/events/event_manager.hpp"
 #include "klvk/events/mouse_events.hpp"
-#include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/shader/shader.hpp"
+#include "klvk/rhi/compute.hpp"
 #include "klvk/ui/simple_type_widget.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -64,10 +56,20 @@ struct Body
     edt::Rotator rotation{};
 };
 
+namespace rhi = klvk::rhi;
+
 class ComputeShaderApp : public klvk::Application
 {
     static constexpr u32 kParticleCount = 1'000'000;
-    static constexpr u32 kWorkgroupSize = 256;
+    static constexpr u32 kWorkgroupSize = 128;
+
+    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    {
+        klvk::rhi::Requirements requirements;
+        requirements[klvk::rhi::Feature::Compute] = true;
+        requirements[klvk::rhi::Feature::LargePoints] = true;
+        return requirements;
+    }
 
     void Initialize() override
     {
@@ -80,35 +82,29 @@ class ComputeShaderApp : public klvk::Application
         listener_ = klvk::events::EventListenerMethodCallbacks<&ComputeShaderApp::OnMouseMove>::CreatePtr(this);
         listener_subscription_ = GetEventManager().AddEventListener(*listener_);
 
-        auto& context = GetDeviceContext();
-        descriptor_sets_ = klvk::DescriptorSets::Builder(context)
-                               .Binding(
-                                   0,
-                                   vk::DescriptorType::eStorageBuffer,
-                                   vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex)
-                               .Build();
-
-        // The particle state persists across frames (klgl keeps one SSBO), so a
-        // single buffer serves every frame; barriers order the accesses.
-        const std::vector particles = MakeParticles();
-        const vk::DeviceSize bytes = particles.size() * sizeof(Particle);
-        buffer_ = klvk::GpuBuffer(context, vk::BufferUsageFlagBits::eStorageBuffer, bytes, true);
-        buffer_.Write(std::as_bytes(std::span{particles}));
-        descriptor_sets_.WriteBuffer(0, 0, buffer_.GetHandle(), bytes);
-
-        const std::array ranges{
-            vk::PushConstantRange{}
-                .setStageFlags(vk::ShaderStageFlagBits::eCompute)
-                .setSize(sizeof(SimulationPushConstants)),
-            vk::PushConstantRange{}
-                .setStageFlags(vk::ShaderStageFlagBits::eVertex)
-                .setSize(sizeof(GraphicsPushConstants)),
-        };
-        const auto set_layout = descriptor_sets_.GetLayoutView();
-        pipeline_layout_ = klvk::PipelineLayout{context, std::span{&set_layout, 1}, ranges};
-        CreatePipelines(context);
-
         for (Body& body : bodies_) body.rotation = body.initial_rotation;
+        const auto directory = GetShaderDir() / "compute_shader";
+        const auto particles = MakeParticles();
+        const auto data = std::as_bytes(std::span{particles});
+        buffer_ = graphics_.CreateBuffer(rhi::BufferUsage::StorageVertex, data.size());
+        buffer_.Write(data);
+        simulation_.emplace(graphics_, directory / "particles.comp.slang", buffer_, sizeof(SimulationPushConstants));
+        rhi::PipelineDesc points{
+            .vertex = directory / "bodies.vert.slang",
+            .fragment = directory / "particles.frag.slang",
+            .constant_bytes = sizeof(GraphicsPushConstants)};
+        points.topology = rhi::Topology::PointList;
+        points.blend = rhi::Blend::StraightReplaceAlpha;
+        bodies_pipeline_ = graphics_.CreatePipeline(points);
+        points.vertex = directory / "particles.vert.slang";
+        points.bindings = {{0, sizeof(Particle)}};
+        points.attributes = {
+            {0, 0, rhi::VertexFormat::Float4, offsetof(Particle, position)},
+            {1, 0, rhi::VertexFormat::Float4, offsetof(Particle, velocity)}};
+        points.vertex_defines = {rhi::VertexDefine::Load(directory / "particles.shader.json", "COLOR_FUNCTION")};
+        color_function_ = points.vertex_defines.front().value;
+        particles_desc_ = std::move(points);
+        particles_pipeline_ = graphics_.CreatePipeline(particles_desc_);
     }
 
     static std::vector<Particle> MakeParticles()
@@ -129,86 +125,6 @@ class ComputeShaderApp : public klvk::Application
             }
         }
         return particles;
-    }
-
-    klvk::ShaderModule Load(klvk::DeviceContext& context, const char* name)
-    {
-        return context.LoadShaderModule(GetShaderDir() / "compute_shader" / name);
-    }
-
-    vk::UniquePipeline CreateGraphicsPipeline(
-        klvk::DeviceContext& context,
-        const klvk::ShaderModule& vertex,
-        const klvk::ShaderModule& fragment)
-    {
-        klvk::ShaderStages stages{vk::ShaderStageFlagBits::eVertex, vertex};
-        stages.Append(klvk::ShaderStages{vk::ShaderStageFlagBits::eFragment, fragment});
-        return CreateGraphicsPipeline(context, stages);
-    }
-
-    vk::UniquePipeline CreateGraphicsPipeline(klvk::DeviceContext& context, const klvk::ShaderStages& stages)
-    {
-        // Straight-alpha color blend but with the destination alpha left untouched
-        // (dstAlpha = ZERO), so this needs an explicit attachment rather than the
-        // AlphaBlend() preset.
-        const vk::PipelineColorBlendAttachmentState attachment =
-            vk::PipelineColorBlendAttachmentState{}
-                .setBlendEnable(true)
-                .setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
-                .setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
-                .setColorBlendOp(vk::BlendOp::eAdd)
-                .setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
-                .setDstAlphaBlendFactor(vk::BlendFactor::eZero)
-                .setAlphaBlendOp(vk::BlendOp::eAdd)
-                .setColorWriteMask(
-                    vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB |
-                    vk::ColorComponentFlagBits::eA);
-        return klvk::GraphicsPipelineBuilder(context)
-            .Layout(pipeline_layout_)
-            .Stages(stages)
-            .Topology(vk::PrimitiveTopology::ePointList)
-            .Blend(attachment)
-            .ColorFormat(GetSwapchainFormat())
-            .Build();
-    }
-
-    void CreatePipelines(klvk::DeviceContext& context)
-    {
-        const vk::Device device = context.GetDevice();
-        const klvk::ShaderModule compute = Load(context, "particles.comp.slang");
-        const klvk::ShaderModule bodies_vertex = Load(context, "bodies.vert.slang");
-        const klvk::ShaderModule fragment = Load(context, "particles.frag.slang");
-        const klvk::ShaderStages compute_stage{vk::ShaderStageFlagBits::eCompute, compute};
-        (void)pipeline_layout_.Validate(compute_stage);
-        const vk::ComputePipelineCreateInfo compute_info = vk::ComputePipelineCreateInfo{}
-                                                               .setStage(compute_stage.GetCreateInfos().front())
-                                                               .setLayout(pipeline_layout_.GetHandle());
-        const std::array compute_infos{compute_info};
-        auto outcome = device.createComputePipelinesUnique(nullptr, compute_infos);
-        compute_pipeline_ = std::move(outcome.value.front());
-        klvk::VulkanCheck(outcome.result);
-        bodies_pipeline_ = CreateGraphicsPipeline(context, bodies_vertex, fragment);
-
-        klvk::Shader::shaders_dir_ = GetShaderDir();
-        particles_shader_ = std::make_unique<klvk::Shader>(context, "compute_shader/particles");
-        color_function_define_ = particles_shader_->GetDefine("COLOR_FUNCTION");
-        RebuildParticlesPipeline();
-    }
-
-    // Specialization constant changes take effect only when the pipeline is rebuilt.
-    void RebuildParticlesPipeline()
-    {
-        auto& context = GetDeviceContext();
-
-        // The old pipeline may still be referenced by an in-flight frame, so wait
-        // before the move-assign below destroys it.
-        if (particles_pipeline_) context.WaitIdle();
-
-        // The .comp stage belongs to the simulation pipeline, not this one.
-        const auto stages =
-            particles_shader_->MakeStages(vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment);
-        particles_pipeline_ = CreateGraphicsPipeline(context, stages);
-        particles_pipeline_shader_version_ = particles_shader_->GetVersion();
     }
 
     std::array<Vec4f, 2> UpdateBodies()
@@ -242,100 +158,42 @@ class ComputeShaderApp : public klvk::Application
             .body_b = bodies[1]};
     }
 
+    void BeforeSwapchainRender() override
+    {
+        if (particles_desc_.vertex_defines.front().value != color_function_)
+        {
+            particles_desc_.vertex_defines.front().value = color_function_;
+            particles_pipeline_ = graphics_.CreatePipeline(particles_desc_);
+        }
+        if (time_steps_per_frame_ == 0) body_positions_ = UpdateBodies();
+        for (int step = 0; step != time_steps_per_frame_; ++step)
+        {
+            body_positions_ = UpdateBodies();
+            const SimulationPushConstants simulation{
+                .body_a = body_positions_[0],
+                .body_b = body_positions_[1],
+                .delta_time = time_step_,
+                .particle_count = kParticleCount};
+            simulation_->Dispatch(
+                graphics_,
+                {(kParticleCount + kWorkgroupSize - 1) / kWorkgroupSize, 1, 1},
+                std::as_bytes(std::span{&simulation, 1}));
+        }
+    }
+
     void Tick() override
     {
         klvk::Application::Tick();
         HandleInput();
-        if (particles_pipeline_shader_version_ != particles_shader_->GetVersion())
-        {
-            RebuildParticlesPipeline();
-        }
-
-        const vk::DescriptorSet set = descriptor_sets_.Get(0);
-        const vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        std::array<Vec4f, 2> bodies{};
-        if (time_steps_per_frame_ != 0)
-        {
-            const vk::BufferMemoryBarrier2 barrier =
-                vk::BufferMemoryBarrier2{}
-                    .setSrcStageMask(vk::PipelineStageFlagBits2::eVertexShader)
-                    .setSrcAccessMask(vk::AccessFlagBits2::eShaderStorageRead)
-                    .setDstStageMask(vk::PipelineStageFlagBits2::eComputeShader)
-                    .setDstAccessMask(
-                        vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite)
-                    .setSrcQueueFamilyIndex(vk::QueueFamilyIgnored)
-                    .setDstQueueFamilyIndex(vk::QueueFamilyIgnored)
-                    .setBuffer(buffer_.GetHandle())
-                    .setSize(vk::WholeSize);
-            command_buffer.pipelineBarrier2(vk::DependencyInfo{}.setBufferMemoryBarriers(barrier));
-        }
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, compute_pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eCompute,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&set, 1},
-            {});
-        for (int step = 0; step != time_steps_per_frame_; ++step)
-        {
-            bodies = UpdateBodies();
-            const SimulationPushConstants simulation{
-                .body_a = bodies[0],
-                .body_b = bodies[1],
-                .delta_time = time_step_,
-                .particle_count = kParticleCount};
-            command_buffer.pushConstants(
-                pipeline_layout_.GetHandle(),
-                vk::ShaderStageFlagBits::eCompute,
-                0,
-                sizeof(simulation),
-                &simulation);
-            command_buffer.dispatch((kParticleCount + kWorkgroupSize - 1) / kWorkgroupSize, 1, 1);
-            const vk::PipelineStageFlags2 destination_stage = step + 1 == time_steps_per_frame_
-                                                                  ? vk::PipelineStageFlagBits2::eVertexShader
-                                                                  : vk::PipelineStageFlagBits2::eComputeShader;
-            const vk::AccessFlags2 destination_access =
-                step + 1 == time_steps_per_frame_
-                    ? vk::AccessFlagBits2::eShaderStorageRead
-                    : vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite;
-            const vk::BufferMemoryBarrier2 barrier = vk::BufferMemoryBarrier2{}
-                                                         .setSrcStageMask(vk::PipelineStageFlagBits2::eComputeShader)
-                                                         .setSrcAccessMask(vk::AccessFlagBits2::eShaderStorageWrite)
-                                                         .setDstStageMask(destination_stage)
-                                                         .setDstAccessMask(destination_access)
-                                                         .setSrcQueueFamilyIndex(vk::QueueFamilyIgnored)
-                                                         .setDstQueueFamilyIndex(vk::QueueFamilyIgnored)
-                                                         .setBuffer(buffer_.GetHandle())
-                                                         .setSize(vk::WholeSize);
-            const vk::DependencyInfo dependency = vk::DependencyInfo{}.setBufferMemoryBarriers(barrier);
-            command_buffer.pipelineBarrier2(dependency);
-        }
-        if (time_steps_per_frame_ == 0) bodies = UpdateBodies();
-
-        GraphicsPushConstants graphics = MakeGraphicsConstants(bodies);
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, particles_pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&set, 1},
-            {});
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(graphics),
-            &graphics);
-        command_buffer.draw(kParticleCount, 1, 0, 0);
-        graphics.color = {1.f, 0.f, 0.f, 1.f};
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, bodies_pipeline_.get());
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(graphics),
-            &graphics);
-        command_buffer.draw(2, 1, 0, 0);
+        auto constants = MakeGraphicsConstants(body_positions_);
+        graphics_.SetPipeline(particles_pipeline_);
+        graphics_.SetVertexBuffer(0, buffer_);
+        graphics_.SetConstants(std::as_bytes(std::span{&constants, 1}));
+        graphics_.Draw(kParticleCount);
+        constants.color = {1.f, 0.f, 0.f, 1.f};
+        graphics_.SetPipeline(bodies_pipeline_);
+        graphics_.SetConstants(std::as_bytes(std::span{&constants, 1}));
+        graphics_.Draw(2);
         RenderGui();
     }
 
@@ -384,13 +242,7 @@ class ComputeShaderApp : public klvk::Application
 
             if (ui.Header("Shader"))
             {
-                int color_function = particles_shader_->GetDefineValue<i32>(color_function_define_);
-                if (ui.Slider("COLOR_FUNCTION", color_function, 0, 2).Apply(color_function))
-                {
-                    // Applied at the start of the next frame: this frame's command
-                    // buffer still references the current pipeline.
-                    particles_shader_->SetDefineValue(color_function_define_, color_function);
-                }
+                ui.Slider("COLOR_FUNCTION", color_function_, 0, 2).Apply(color_function_);
             }
         }
         ui.EndWindow();
@@ -424,12 +276,14 @@ class ComputeShaderApp : public klvk::Application
     }
 
 private:
-    klvk::DescriptorSets descriptor_sets_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline compute_pipeline_;
-    vk::UniquePipeline particles_pipeline_;
-    vk::UniquePipeline bodies_pipeline_;
-    klvk::GpuBuffer buffer_;
+    rhi::Graphics graphics_{*this};
+    rhi::Buffer buffer_;
+    std::optional<rhi::ComputePipeline> simulation_;
+    rhi::PipelineDesc particles_desc_;
+    rhi::Pipeline particles_pipeline_;
+    rhi::Pipeline bodies_pipeline_;
+    int color_function_{};
+    std::array<Vec4f, 2> body_positions_{};
     std::unique_ptr<klvk::events::IEventListener> listener_;
     klvk::events::EventSubscription listener_subscription_;
     klvk::Camera3d camera_{Vec3f{0.f, 15.f, 0.f}, {.yaw = -90.f}};
@@ -449,9 +303,6 @@ private:
     float camera_speed_ = 5.f;
     float time_step_ = 0.f;
     float particle_alpha_ = 0.1f;
-    std::unique_ptr<klvk::Shader> particles_shader_;
-    klvk::DefineHandle color_function_define_;
-    size_t particles_pipeline_shader_version_ = 0;
 };
 
 void Main(int argc, char** argv)

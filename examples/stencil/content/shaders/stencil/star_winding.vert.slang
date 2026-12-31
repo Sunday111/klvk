@@ -10,7 +10,11 @@ struct PushConstants
     float4 color;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 static const uint kPointCount = 5;
 
@@ -23,8 +27,14 @@ static float2 StarPoint(uint index)
 }
 
 [shader("vertex")]
+#ifdef KLVK_OPENGL
+float4 main() : SV_Position
+{
+    const uint vertex_index = klvkVertexID();
+#else
 float4 main(uint vertex_index: SV_VertexID) : SV_Position
 {
+#endif
     const uint triangle_index = vertex_index / 3;
     const uint corner = vertex_index % 3;
     const uint point_index = corner == 0 ? 0 : (triangle_index + corner);

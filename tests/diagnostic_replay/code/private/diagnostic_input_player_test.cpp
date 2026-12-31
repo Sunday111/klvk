@@ -333,7 +333,7 @@ private:
         auto cleanup = edt::OnScopeLeave([&] { ui.SetClipboardHandlers({}, {}); });
         ui.SetClipboard("native");
 
-        auto* handle = static_cast<GLFWwindow*>(window.GetPlatformHandle());
+        auto* handle = GlfwState::Handle(window);
         const auto key_callback = glfwSetKeyCallback(handle, nullptr);
         glfwSetKeyCallback(handle, key_callback);
         const auto focus_callback = glfwSetWindowFocusCallback(handle, nullptr);

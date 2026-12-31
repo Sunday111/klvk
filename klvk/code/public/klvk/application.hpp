@@ -10,9 +10,9 @@
 #include "edt/math/matrix.hpp"
 #include "kiki/ui.hpp"
 #include "klvk/platform/file_dialog.hpp"
+#include "klvk/rhi/swapchain_present_mode.hpp"
 #include "klvk/run_config.hpp"
-#include "klvk/vulkan/swapchain_present_mode.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk_rhi/policy.hpp"
 
 namespace klvk::events
 {
@@ -23,13 +23,14 @@ namespace klvk
 {
 
 class Window;
-class DeviceContext;
+class VulkanFrame;
 class Swapchain;
 class TimerManager;
 class KikiRenderer;
 
 class Application
 {
+    friend class VulkanFrame;
     struct State;
 
 public:
@@ -42,12 +43,24 @@ public:
     Application(Application&&) = delete;
     virtual ~Application();
 
+    void SetRenderingSettings(const rhi::RenderingSettings& settings);
+    [[nodiscard]] const rhi::RenderingSettings& GetRenderingSettings() const;
+    [[nodiscard]] const rhi::DeviceCapabilities& GetCapabilities() const;
+    [[nodiscard]] const rhi::Resolution& GetResolution() const;
+    [[nodiscard]] rhi::Backend GetBackend() const;
+    [[nodiscard]] bool IsOpenGL() const;
+    [[nodiscard]] u64 GetFrameId() const noexcept;
+    // Hold backend resources until the submitted frame has finished executing.
+    void RetainForFrame(std::shared_ptr<void> resource);
+    [[nodiscard]] virtual rhi::Requirements GetGraphicsRequirements() const { return {}; }
+    [[nodiscard]] virtual bool AcceptVulkanAdapter(const rhi::DeviceCapabilities&) const { return true; }
+
     virtual void Initialize();
     virtual void Run();
     void RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
     void RunWithArguments(RunArguments arguments);
     virtual void PreTick();
-    virtual void BeforeSwapchainRender(vk::CommandBuffer command_buffer);
+    virtual void BeforeSwapchainRender() {}
     virtual void Tick();
     virtual void PostTick();
     virtual void MainLoop();
@@ -74,6 +87,7 @@ public:
     // The run configuration's opaque "application" object is available during Initialize().
     [[nodiscard]] const nlohmann::json* GetRunApplicationConfig() const noexcept;
     [[nodiscard]] std::optional<u64> GetRunExitFrame() const noexcept;
+    [[nodiscard]] bool CanRestartInteractively() const noexcept;
 
     // Recording stores dialog answers for replay without prompting the user again.
     [[nodiscard]] std::optional<std::filesystem::path> OpenFileDialog(
@@ -115,24 +129,22 @@ public:
 
     void SetClearColor(const edt::Vec4f& color);
     void SetDepthBufferEnabled(bool enabled);
+    [[nodiscard]] bool IsDepthBufferEnabled() const noexcept;
+    [[nodiscard]] bool IsStencilBufferEnabled() const noexcept;
 
     // Attaches the stencil plane of the depth-stencil image and clears it to zero
     // every frame. Independent of depth: a stencil-only pass leaves depth testing off.
     void SetStencilBufferEnabled(bool enabled);
 
-    // Vulkan accessors for renderers.
-    [[nodiscard]] DeviceContext& GetDeviceContext();
-    [[nodiscard]] vk::Format GetSwapchainFormat() const;
-    [[nodiscard]] vk::Format GetDepthFormat() const;
-
-    // Valid between PreTick and PostTick: the command buffer of the frame being recorded
-    // (inside an active dynamic rendering pass targeting the presentation image)
-    // and the index of the frame-in-flight slot it belongs to.
-    [[nodiscard]] vk::CommandBuffer GetCurrentCommandBuffer() const;
+    // Defined by the explicit native extension in klvk/rhi/vulkan.hpp.
+    [[nodiscard]] VulkanFrame Vulkan();
     [[nodiscard]] size_t GetFrameInFlightIndex() const;
 
 private:
     void RunImpl();
+    void InitializeBackend(rhi::Backend backend, bool hidden, bool hardware_only);
+    void BeginUi(edt::Vec2<u32> size);
+    void SubmitVulkan(const kiki::DrawList& drawings, bool capture_without_ui);
 
     std::unique_ptr<State> state_;
 };

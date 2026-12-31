@@ -40,6 +40,7 @@ public:
         initial_kiki_settings_ = settings;
         show_diagnostic_window_ = show_diagnostic_window;
     }
+    void RecordRendering(const rhi::RenderingSettings& settings) { rendering_ = settings; }
     void RecordFrameDuration(u64 duration_ns);
 
     // A file dialog the application put in front of the user, and what came back.
@@ -80,6 +81,7 @@ private:
     std::vector<u64> frame_durations_ns_;
     std::vector<DialogConfig> dialogs_;
     std::string initial_kiki_settings_;
+    std::optional<rhi::RenderingSettings> rendering_;
     bool show_diagnostic_window_ = false;
     edt::Vec2f initial_cursor_position_;
     edt::Vec2f last_recorded_position_;

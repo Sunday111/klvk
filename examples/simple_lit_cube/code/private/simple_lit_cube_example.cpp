@@ -11,13 +11,8 @@
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/mesh/procedural_mesh_generator.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/ui/simple_type_widget.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
@@ -33,23 +28,29 @@ struct SceneUniforms
     std::array<edt::Vec4f, 4> view_projection_columns{};
     edt::Vec4f view_position{};
     edt::Vec4f light_position{};
-    edt::Vec4f light_color{};
     edt::Vec4f object_color{};
     float ambient = 0.1f;
     float specular = 0.5f;
     edt::Vec2f padding{};
 };
 
-struct ModelPushConstants
+struct Model
 {
     std::array<edt::Vec4f, 4> columns{};
 };
 
-static_assert(sizeof(SceneUniforms) == 144);
-static_assert(sizeof(ModelPushConstants) == 64);
+static_assert(sizeof(SceneUniforms) == 128);
+static_assert(sizeof(Model) == 64);
 
 class SimpleLitCubeApp : public klvk::Application
 {
+    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    {
+        klvk::rhi::Requirements requirements;
+        requirements[klvk::rhi::Feature::Depth] = true;
+        return requirements;
+    }
+
     void Initialize() override
     {
         klvk::Application::Initialize();
@@ -61,7 +62,6 @@ class SimpleLitCubeApp : public klvk::Application
         event_listener_ = klvk::events::EventListenerMethodCallbacks<&SimpleLitCubeApp::OnMouseMove>::CreatePtr(this);
         event_subscription_ = GetEventManager().AddEventListener(*event_listener_);
 
-        klvk::DeviceContext& context = GetDeviceContext();
         const auto mesh = klvk::ProceduralMeshGenerator::GenerateCubeMesh();
         std::vector<Vertex> vertices(mesh.vertices.size());
         for (size_t index = 0; index != vertices.size(); ++index)
@@ -69,71 +69,47 @@ class SimpleLitCubeApp : public klvk::Application
             vertices[index] = {.position = mesh.vertices[index], .normal = mesh.normals[index]};
         }
         index_count_ = static_cast<u32>(mesh.indices.size());
-        vertex_buffer_ = klvk::GpuBuffer(
-            context,
-            vk::BufferUsageFlagBits::eVertexBuffer,
-            vertices.size() * sizeof(vertices.front()),
-            true);
+        vertex_buffer_ = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, std::span{vertices}.size_bytes());
         vertex_buffer_.Write(std::as_bytes(std::span{vertices}));
-        index_buffer_ = klvk::GpuBuffer(
-            context,
-            vk::BufferUsageFlagBits::eIndexBuffer,
-            mesh.indices.size() * sizeof(mesh.indices.front()),
-            true);
+        index_buffer_ = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Index, std::span{mesh.indices}.size_bytes());
         index_buffer_.Write(std::as_bytes(std::span{mesh.indices}));
 
-        CreateDescriptors(context);
-        CreatePipeline(context, mesh.topology);
-
+        std::vector<Model> cubes;
         for (int x = -10; x != 11; ++x)
         {
             for (int y = -10; y != 11; ++y)
             {
-                cubes_.push_back(
+                const auto matrix =
                     edt::Transform{
                         .translation = edt::Vec3i{x, y, 0}.Cast<float>(),
                         .scale = {0.3f, 0.3f, 0.3f},
                     }
-                        .Matrix());
+                        .Matrix();
+                cubes.push_back({{matrix.GetColumn(0), matrix.GetColumn(1), matrix.GetColumn(2), matrix.GetColumn(3)}});
             }
         }
-    }
+        instance_count_ = static_cast<u32>(cubes.size());
+        instances_ = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, std::span{cubes}.size_bytes());
+        instances_.Write(std::as_bytes(std::span{cubes}));
 
-    void CreateDescriptors(klvk::DeviceContext& context)
-    {
-        descriptor_sets_ = klvk::DescriptorSets::Builder(context)
-                               .Binding(
-                                   0,
-                                   vk::DescriptorType::eUniformBuffer,
-                                   vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment)
-                               .Build(kFramesInFlight);
-        for (size_t index = 0; index != kFramesInFlight; ++index)
-        {
-            uniform_buffers_[index] =
-                klvk::GpuBuffer(context, vk::BufferUsageFlagBits::eUniformBuffer, sizeof(SceneUniforms), true);
-            descriptor_sets_.WriteBuffer(index, 0, uniform_buffers_[index].GetHandle(), sizeof(SceneUniforms));
-        }
-    }
-
-    void CreatePipeline(klvk::DeviceContext& context, vk::PrimitiveTopology topology)
-    {
-        const vk::PushConstantRange push_constant_range =
-            vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eVertex).setSize(sizeof(ModelPushConstants));
-        const auto set_layout = descriptor_sets_.GetLayoutView();
-        pipeline_layout_ = klvk::PipelineLayout{context, std::span{&set_layout, 1}, std::span{&push_constant_range, 1}};
-
-        const std::filesystem::path shader_dir = GetShaderDir() / "basic_light_3d";
-        pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                        .Layout(pipeline_layout_)
-                        .VertexShaderFile(shader_dir / "basic_light_3d.vert.slang")
-                        .FragmentShaderFile(shader_dir / "basic_light_3d.frag.slang")
-                        .Topology(topology)
-                        .CullMode(vk::CullModeFlagBits::eBack, vk::FrontFace::eClockwise)
-                        .VertexBinding(0, sizeof(Vertex), vk::VertexInputRate::eVertex)
-                        .VertexAttribute(0, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, position))
-                        .VertexAttribute(1, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, normal))
-                        .DepthTest()
-                        .Build();
+        const auto shader_dir = GetShaderDir() / "basic_light_3d";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "basic_light_3d.vert.slang",
+            .fragment = shader_dir / "basic_light_3d.frag.slang",
+            .bindings = {{0, sizeof(Vertex)}, {1, sizeof(Model), true}},
+            .attributes =
+                {{0, 0, klvk::rhi::VertexFormat::Float3, offsetof(Vertex, position)},
+                 {1, 0, klvk::rhi::VertexFormat::Float3, offsetof(Vertex, normal)},
+                 {2, 1, klvk::rhi::VertexFormat::Float4, 0},
+                 {3, 1, klvk::rhi::VertexFormat::Float4, 16},
+                 {4, 1, klvk::rhi::VertexFormat::Float4, 32},
+                 {5, 1, klvk::rhi::VertexFormat::Float4, 48}},
+            .constant_bytes = sizeof(SceneUniforms),
+            .depth = klvk::rhi::Depth::Less,
+            .topology = mesh.topology,
+            .constant_stage = klvk::rhi::Stage::Both,
+            .cull_clockwise = true,
+        });
     }
 
     void Tick() override
@@ -147,44 +123,18 @@ class SimpleLitCubeApp : public klvk::Application
         SceneUniforms uniforms{
             .view_position = edt::Vec4f{camera_.GetEye(), 1.f},
             .light_position = {9.f, 9.f, 3.f, 1.f},
-            .light_color = {1.f, 1.f, 1.f, 1.f},
             .object_color = {1.f, 0.f, 0.f, 1.f},
         };
         for (size_t column = 0; column != 4; ++column)
         {
             uniforms.view_projection_columns[column] = view_projection.GetColumn(column);
         }
-        const size_t frame_index = GetFrameInFlightIndex();
-        uniform_buffers_[frame_index].Write(std::as_bytes(std::span{&uniforms, 1}));
-
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const vk::Buffer vertex_buffer = vertex_buffer_.GetHandle();
-        constexpr vk::DeviceSize offset = 0;
-        const vk::DescriptorSet descriptor_set = descriptor_sets_.Get(frame_index);
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&descriptor_set, 1},
-            {});
-        command_buffer.bindVertexBuffers(0, std::span{&vertex_buffer, 1}, std::span{&offset, 1});
-        command_buffer.bindIndexBuffer(index_buffer_.GetHandle(), 0, vk::IndexType::eUint32);
-        for (const edt::Mat4f& model : cubes_)
-        {
-            ModelPushConstants model_constants;
-            for (size_t column = 0; column != 4; ++column)
-            {
-                model_constants.columns[column] = model.GetColumn(column);
-            }
-            command_buffer.pushConstants(
-                pipeline_layout_.GetHandle(),
-                vk::ShaderStageFlagBits::eVertex,
-                0,
-                sizeof(model_constants),
-                &model_constants);
-            command_buffer.drawIndexed(index_count_, 1, 0, 0, 0);
-        }
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetVertexBuffer(0, vertex_buffer_);
+        gpu_.SetIndexBuffer(index_buffer_);
+        gpu_.SetVertexBuffer(1, instances_);
+        gpu_.SetConstants(std::as_bytes(std::span{&uniforms, 1}));
+        gpu_.DrawIndexed(index_count_, instance_count_);
 
         auto& ui = GetUi();
         if (ui.BeginWindow("Settings"))
@@ -230,15 +180,13 @@ class SimpleLitCubeApp : public klvk::Application
 private:
     std::unique_ptr<klvk::events::IEventListener> event_listener_;
     klvk::events::EventSubscription event_subscription_;
-    klvk::GpuBuffer vertex_buffer_;
-    klvk::GpuBuffer index_buffer_;
-    std::array<klvk::GpuBuffer, kFramesInFlight> uniform_buffers_;
-    klvk::DescriptorSets descriptor_sets_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    klvk::rhi::Buffer vertex_buffer_, index_buffer_;
+    klvk::rhi::Buffer instances_;
+    u32 instance_count_ = 0;
+    klvk::rhi::Pipeline pipeline_;
     u32 index_count_ = 0;
     float move_speed_ = 5.f;
-    std::vector<edt::Mat4f> cubes_;
     klvk::Camera3d camera_{Vec3f{3, 3, 4}, {.yaw = 45, .pitch = 45}};
 };
 

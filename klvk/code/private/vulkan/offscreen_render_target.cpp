@@ -76,9 +76,14 @@ OffscreenRenderTarget::OffscreenRenderTarget(
     DeviceContext& context,
     edt::Vec2<u32> size,
     size_t image_count,
-    vk::ImageUsageFlags additional_color_usage)
+    vk::ImageUsageFlags additional_color_usage,
+    vk::Format color_format,
+    Attachments attachments)
     : context_(&context),
-      depth_stencil_format_(SelectDepthStencilFormat(context.GetPhysicalDevice())),
+      color_format_(color_format),
+      depth_stencil_format_(
+          attachments == Attachments::ColorOnly ? vk::Format::eUndefined
+                                                : SelectDepthStencilFormat(context.GetPhysicalDevice())),
       additional_color_usage_(additional_color_usage),
       extent_{size.x(), size.y()}
 {
@@ -107,13 +112,14 @@ void OffscreenRenderTarget::CreateImages(size_t image_count)
             AllocatedImage color = CreateImage(
                 *context_,
                 extent_,
-                kColorFormat,
+                color_format_,
                 vk::ImageUsageFlagBits::eColorAttachment | additional_color_usage_,
                 vk::ImageAspectFlagBits::eColor);
             color_images_.push_back(color.image);
             color_allocations_.push_back(color.allocation);
             color_image_views_.push_back(std::move(color.view));
 
+            if (depth_stencil_format_ == vk::Format::eUndefined) continue;
             AllocatedImage depth = CreateImage(
                 *context_,
                 extent_,

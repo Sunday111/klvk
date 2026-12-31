@@ -5,7 +5,7 @@
 
 #include "edt/math/matrix.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk/rhi/topology.hpp"
 
 namespace klvk
 {
@@ -15,7 +15,7 @@ struct GeneratedMeshData2d
     std::vector<edt::Vec2f> vertices;
     std::vector<edt::Vec2f> texture_coordinates;
     std::vector<u32> indices;
-    vk::PrimitiveTopology topology = vk::PrimitiveTopology::eTriangleList;
+    rhi::Topology topology = rhi::Topology::TriangleList;
 };
 
 struct GeneratedMeshData3d
@@ -24,7 +24,7 @@ struct GeneratedMeshData3d
     std::vector<edt::Vec3f> normals;
     std::vector<edt::Vec2f> texture_coordinates;
     std::vector<u32> indices;
-    vk::PrimitiveTopology topology = vk::PrimitiveTopology::eTriangleList;
+    rhi::Topology topology = rhi::Topology::TriangleList;
 };
 
 class ProceduralMeshGenerator

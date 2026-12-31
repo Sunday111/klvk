@@ -1,5 +1,5 @@
 // The atlas holds coverage, not colour: the red channel says how much of the
-// pixel the glyph covers and the colour comes from the push constant.
+// pixel the glyph covers and the colour comes from the per-draw constants.
 
 struct PushConstants
 {
@@ -8,7 +8,11 @@ struct PushConstants
     float4 color;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 [[vk::binding(0, 0)]] Sampler2D atlas;
 

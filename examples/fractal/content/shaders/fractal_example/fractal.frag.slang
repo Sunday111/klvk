@@ -1,12 +1,4 @@
-// Port of fractal.frag. Specialization constants (constant_id 0/1/2) match the
-// order in fractal.shader.json; the push-constant layout matches the GLSL.
-
-[[vk::constant_id(0)]] const int MAX_ITERATIONS = 200;
-[[vk::constant_id(1)]] const int INSIDE_OUT_SPACE = 1;
-[[vk::constant_id(2)]] const int COLOR_MODE = 0;
-
-// MAX_ITERATIONS + 1 entries, refreshed by ApplySettings.
-[[vk::binding(0, 0)]] StructuredBuffer<float4> u_color_table;
+[[vk::binding(0, 0)]] Sampler2D u_color_table;
 
 struct PushConstants
 {
@@ -16,9 +8,29 @@ struct PushConstants
     float2 u_resolution;
     float2 u_julia_constant;
     float2 u_fractal_power;
+    int max_iterations;
+    int inside_out_space;
+    int color_mode;
+    int quadratic;
+    int2 padding;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
+
+float3 palette(int index)
+{
+    return u_color_table.Load(int3(index, 0, 0)).rgb;
+}
+
+int wrap_index(int index)
+{
+    const int remainder = index % pc.max_iterations;
+    return remainder < 0 ? remainder + pc.max_iterations : remainder;
+}
 
 float2 inside_out_warp(float2 pos, float2 center, float strength)
 {
@@ -56,12 +68,12 @@ float2 complex_power(float2 base, float2 power)
 
 float3 get_color(float smooth_iteration)
 {
-    const float index = clamp(smooth_iteration, 0.0, float(MAX_ITERATIONS));
+    const float index = clamp(smooth_iteration, 0.0, float(pc.max_iterations));
     const int lower = int(floor(index));
-    const int upper = min(lower + 1, MAX_ITERATIONS);
+    const int upper = min(lower + 1, pc.max_iterations);
     const float t = index - float(lower);
-    const float3 color_lower = u_color_table[lower].rgb;
-    const float3 color_upper = u_color_table[upper].rgb;
+    const float3 color_lower = palette(lower);
+    const float3 color_upper = palette(upper);
     return lerp(color_lower, color_upper, t);
 }
 
@@ -70,19 +82,32 @@ float4 main(float4 frag_coord: SV_Position): SV_Target
 {
     const float2 c = pc.u_julia_constant;
 
-    // gl_FragCoord is y-down in Vulkan; the transforms are built for y-up screens.
+#ifdef KLVK_OPENGL
+    const float2 screen = frag_coord.xy;
+#else
     const float2 screen = float2(frag_coord.x, pc.u_resolution.y - frag_coord.y);
+#endif
     const float2 world = screen_point_to_world(screen);
 
     float2 z = world;
-    if (INSIDE_OUT_SPACE != 0)
+    if (pc.inside_out_space != 0)
     {
         const float2 world_center = screen_point_to_world(pc.u_resolution / 2);
         z = inside_out_warp(world, world_center, 1);
     }
 
+    // Counting has one independent orbit per pixel. Its count can be coloured in the same invocation.
     int i = 0;
-    while (i != MAX_ITERATIONS)
+    if (pc.quadratic != 0)
+    {
+        for (; i < pc.max_iterations; ++i)
+        {
+            z = complex_mult(z, z) + c;
+            if (dot(z, z) > 4) break;
+        }
+        return float4(palette(i), 1);
+    }
+    while (i != pc.max_iterations)
     {
         const float2 p = complex_power(z, pc.u_fractal_power) + c;
         if (dot(p, p) > 4) break;
@@ -90,24 +115,24 @@ float4 main(float4 frag_coord: SV_Position): SV_Target
         ++i;
     }
 
-    if (COLOR_MODE == 1)
+    if (pc.color_mode == 1)
     {
-        const float pp = MAX_ITERATIONS * dot(normalize(world), float2(1, 0));
-        return float4(u_color_table[(int(pp) + i) % MAX_ITERATIONS].rgb, 1.0);
+        const float pp = pc.max_iterations * dot(normalize(world), float2(1, 0));
+        return float4(palette(wrap_index(int(pp) + i)), 1.0);
     }
-    if (COLOR_MODE == 2)
+    if (pc.color_mode == 2)
     {
-        return float4(u_color_table[(int(MAX_ITERATIONS * (world.x + world.y)) + i) % MAX_ITERATIONS].rgb, 1.0);
+        return float4(palette(wrap_index(int(pc.max_iterations * (world.x + world.y)) + i)), 1.0);
     }
-    if (COLOR_MODE == 3)
+    if (pc.color_mode == 3)
     {
         const float smooth_iteration = float(i) - log2(max(1.0f, log2(sqrt(length(z)))));
         return float4(get_color(smooth_iteration), 1.0);
     }
-    if (COLOR_MODE == 4)
+    if (pc.color_mode == 4)
     {
         const float smooth_iteration = float(i) - log2(log2(length(z)));
         return float4(get_color(smooth_iteration), 1.0);
     }
-    return float4(u_color_table[i].rgb, 1.0);
+    return float4(palette(i), 1.0);
 }

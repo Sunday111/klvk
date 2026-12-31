@@ -7,7 +7,11 @@ struct PushConstants
     float4 color;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 struct VertexInput
 {

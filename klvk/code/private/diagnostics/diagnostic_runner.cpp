@@ -1,5 +1,7 @@
 #include "diagnostic_runner.hpp"
 
+#include <utility>
+
 namespace klvk
 {
 
@@ -42,6 +44,20 @@ void DiagnosticRunner::RestoreLiveInput()
 bool DiagnosticRunner::NeedsReadback(bool include_ui) const noexcept
 {
     return replay_.HasCaptureDue(include_ui) || video_.NeedsFrame(include_ui);
+}
+
+void DiagnosticRunner::RecordRgba(bool include_ui, edt::Vec2<u32> extent, std::vector<std::byte> pixels)
+{
+    const DiagnosticCaptureBatch captures = replay_.GetCaptureBatch(include_ui);
+    readback_.ProcessPixels(
+        extent,
+        std::move(pixels),
+        false,
+        captures.outputs,
+        captures.checkpoint_frame,
+        video_.ReserveFrame(include_ui),
+        video_);
+    replay_.MarkCaptured(captures);
 }
 
 bool DiagnosticRunner::RecordReadback(

@@ -1,25 +1,20 @@
 #pragma once
 
-#include <array>
+#include <span>
 #include <vector>
 
 #include "edt/math/matrix.hpp"
-#include "klvk/application.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/pipeline_layout.hpp"
-#include "klvk/vulkan/vulkan.hpp"
+#include "klvk/rhi/graphics.hpp"
+#include "klvk/rhi/vertex_stream.hpp"
 
 namespace klvk
 {
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
-class Texture;
-
 // Draws textured quads with a translation, scale and color per instance.
 // Instances are collected on the CPU every frame and uploaded to a per-frame
-// storage buffer, so the caller just re-adds everything each tick.
+// instance buffer, so the caller just re-adds everything each tick.
 class InstancedSpriteRenderer2d
 {
 public:
@@ -31,12 +26,11 @@ public:
         float rotation_radians = 0.f;
     };
 
-    static_assert(sizeof(Instance) == 24);  // must match the std430 layout in the shader
-
-    InstancedSpriteRenderer2d(Application& app, const Texture& texture);
+    explicit InstancedSpriteRenderer2d(rhi::Graphics& gpu);
+    InstancedSpriteRenderer2d(rhi::Graphics& gpu, edt::Vec2<uint32_t> size, std::span<const uint8_t> mask);
+    [[nodiscard]] const rhi::Texture& GetMask() const noexcept { return mask_; }
     InstancedSpriteRenderer2d(const InstancedSpriteRenderer2d&) = delete;
     InstancedSpriteRenderer2d(InstancedSpriteRenderer2d&&) = delete;
-    ~InstancedSpriteRenderer2d();
 
     void Clear() { instances_.clear(); }
 
@@ -55,15 +49,11 @@ public:
     void Render(const Mat3f& world_to_view);
 
 private:
-    void EnsureFrameBufferCapacity(size_t frame_index, size_t bytes);
-
-    Application* app_ = nullptr;
+    rhi::Graphics& gpu_;
+    rhi::Texture mask_;
+    rhi::Pipeline pipeline_;
+    rhi::VertexStream stream_{gpu_};
     std::vector<Instance> instances_;
-
-    DescriptorSets descriptor_sets_;
-    PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
-    std::array<GpuBuffer, Application::kFramesInFlight> instance_buffers_{};
 };
 
 }  // namespace klvk

@@ -3,7 +3,11 @@ struct PushConstants
     float2 inverse_half_extent;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 struct Quad
 {
@@ -25,8 +29,14 @@ struct VertexOutput
 };
 
 [shader("vertex")]
+#ifdef KLVK_OPENGL
+VertexOutput main(Quad quad)
+{
+    uint vertex = klvkVertexID();
+#else
 VertexOutput main(Quad quad, uint vertex : SV_VertexID)
 {
+#endif
     const float2 corner = float2(vertex & 1u, vertex >> 1);
     const float2 point = quad.origin + quad.horizontal * corner.x + quad.vertical * corner.y;
     const float2 clip = point * pc.inverse_half_extent - 1.0;

@@ -47,6 +47,24 @@ void ShaderCacheComponentTests::TestCompiler(const std::filesystem::path& root)
         const auto repeated = compiler.Compile(source, path);
         Ensure(*repeated->spirv == *compiled->spirv, "reusing a compiler changed SPIR-V");
         Ensure(*repeated->interface == *compiled->interface, "reusing a compiler changed reflection");
+
+        const auto vertex = root / "component.vert.slang";
+        const std::string portable = R"slang(
+[shader("vertex")]
+#ifdef KLVK_OPENGL
+float4 main() : SV_Position { return float4(klvkVertexID(), klvkInstanceID(), 0, 1); }
+#else
+float4 main(uint id : SV_VertexID) : SV_Position { return float4(id, 0, 0, 1); }
+#endif
+)slang";
+        const auto glsl = compiler.CompileGlsl(portable, vertex);
+        Ensure(glsl.starts_with("#version 450"), "OpenGL target requires GLSL 4.50");
+        Ensure(glsl.contains("gl_VertexID") && glsl.contains("gl_InstanceID"), "missing OpenGL draw IDs");
+        Ensure(compiler.Compile(portable, vertex)->spirv->front() == 0x07230203, "GLSL contaminated SPIR-V");
+        Ensure(compiler.CompileGlsl(portable, vertex) == glsl, "target switches changed GLSL");
+        const auto updated =
+            compiler.CompileGlsl("[shader(\"vertex\")] float4 main() : SV_Position { return float4(1); }", vertex);
+        Ensure(!updated.contains("gl_VertexID"), "GLSL cache ignored changed source");
     }
     {
         klvk::SlangShaderCompiler compiler;

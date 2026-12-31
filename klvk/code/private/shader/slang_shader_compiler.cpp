@@ -82,11 +82,61 @@ std::shared_ptr<const CompiledShader> SlangShaderCompiler::Compile(
     const std::filesystem::path& source_path)
 {
     std::scoped_lock lock(mutex_);
+    ShaderInterface reflection;
+    const auto spirv = Emit(source, source_path, kTargetFormat, kTargetProfile.data(), &reflection);
+    const size_t byte_size = spirv->getBufferSize();
+    ErrorHandling::Ensure(
+        byte_size != 0 && byte_size % sizeof(u32) == 0,
+        "Slang produced an invalid SPIR-V size for '{}'",
+        source_path.string());
+    auto mutable_spirv_words = std::make_shared<std::vector<u32>>(byte_size / sizeof(u32));
+    std::memcpy(mutable_spirv_words->data(), spirv->getBufferPointer(), byte_size);
+    ErrorHandling::Ensure(
+        !mutable_spirv_words->empty() && mutable_spirv_words->front() == kSpirvMagic,
+        "Slang produced invalid SPIR-V for '{}'",
+        source_path.string());
+    std::shared_ptr<const std::vector<u32>> spirv_words = std::move(mutable_spirv_words);
+
+    return std::make_shared<const CompiledShader>(CompiledShader{
+        .spirv = std::move(spirv_words),
+        .interface = std::make_shared<const ShaderInterface>(std::move(reflection)),
+    });
+}
+
+std::string SlangShaderCompiler::CompileGlsl(const std::string& source, const std::filesystem::path& source_path)
+{
+    // Slang normally emits Vulkan vertex/instance builtins or requires GLSL 4.60.
+    // OpenGL 4.5 core exposes the corresponding draw IDs directly.
+    static constexpr std::string_view preamble = R"slang(#define KLVK_OPENGL 1
+__target_intrinsic(glsl, "uint(gl_VertexID)")
+uint klvkVertexID();
+__target_intrinsic(glsl, "uint(gl_InstanceID)")
+uint klvkInstanceID();
+#line 1
+)slang";
+    std::scoped_lock lock(mutex_);
+    const auto found = glsl_cache_.find(source_path);
+    if (found != glsl_cache_.end() && found->second.source == source) return found->second.glsl;
+
+    const auto code = Emit(std::string(preamble) + source, source_path, SLANG_GLSL, "glsl_450", nullptr);
+    auto glsl = GetBlobText(code);
+    ErrorHandling::Ensure(!glsl.empty(), "Slang produced empty GLSL for '{}'", source_path.string());
+    glsl_cache_.insert_or_assign(source_path, GlslEntry{source, glsl});
+    return glsl;
+}
+
+Slang::ComPtr<slang::IBlob> SlangShaderCompiler::Emit(
+    const std::string& source,
+    const std::filesystem::path& source_path,
+    SlangCompileTarget format,
+    const char* profile,
+    ShaderInterface* reflection)
+{
     slang::IGlobalSession& global = GetGlobalSession();
 
     slang::TargetDesc target{};
-    target.format = kTargetFormat;
-    target.profile = global.findProfile(kTargetProfile.data());
+    target.format = format;
+    target.profile = global.findProfile(profile);
     target.flags = kTargetFlags;
     target.floatingPointMode = kFloatingPointMode;
     target.lineDirectiveMode = kLineDirectiveMode;
@@ -149,38 +199,26 @@ std::shared_ptr<const CompiledShader> SlangShaderCompiler::Compile(
         source_path.string(),
         GetBlobText(diagnostics));
 
-    Slang::ComPtr<slang::IBlob> spirv;
+    Slang::ComPtr<slang::IBlob> code;
     diagnostics.setNull();
     ErrorHandling::Ensure(
-        SLANG_SUCCEEDED(linked->getEntryPointCode(0, 0, spirv.writeRef(), diagnostics.writeRef())) && spirv,
-        "Failed to emit SPIR-V for Slang shader '{}':\n{}",
+        SLANG_SUCCEEDED(linked->getEntryPointCode(0, 0, code.writeRef(), diagnostics.writeRef())) && code,
+        "Failed to emit code for Slang shader '{}':\n{}",
         source_path.string(),
         GetBlobText(diagnostics));
 
-    const size_t byte_size = spirv->getBufferSize();
-    ErrorHandling::Ensure(
-        byte_size != 0 && byte_size % sizeof(u32) == 0,
-        "Slang produced an invalid SPIR-V size for '{}'",
-        source_path.string());
-    auto mutable_spirv_words = std::make_shared<std::vector<u32>>(byte_size / sizeof(u32));
-    std::memcpy(mutable_spirv_words->data(), spirv->getBufferPointer(), byte_size);
-    ErrorHandling::Ensure(
-        !mutable_spirv_words->empty() && mutable_spirv_words->front() == kSpirvMagic,
-        "Slang produced invalid SPIR-V for '{}'",
-        source_path.string());
-    std::shared_ptr<const std::vector<u32>> spirv_words = std::move(mutable_spirv_words);
-
-    diagnostics.setNull();
-    slang::ProgramLayout* layout = linked->getLayout(0, diagnostics.writeRef());
-    ErrorHandling::Ensure(
-        layout != nullptr,
-        "Failed to reflect Slang shader '{}':\n{}",
-        source_path.string(),
-        GetBlobText(diagnostics));
-    return std::make_shared<const CompiledShader>(CompiledShader{
-        .spirv = std::move(spirv_words),
-        .interface = std::make_shared<const ShaderInterface>(ShaderReflectionJson::Read(*layout)),
-    });
+    if (reflection != nullptr)
+    {
+        diagnostics.setNull();
+        slang::ProgramLayout* layout = linked->getLayout(0, diagnostics.writeRef());
+        ErrorHandling::Ensure(
+            layout != nullptr,
+            "Failed to reflect Slang shader '{}':\n{}",
+            source_path.string(),
+            GetBlobText(diagnostics));
+        *reflection = ShaderReflectionJson::Read(*layout);
+    }
+    return code;
 }
 
 }  // namespace klvk

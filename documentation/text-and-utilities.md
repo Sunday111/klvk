@@ -15,13 +15,16 @@ the 2D curve path. Rasterized glyphs include bitmap dimensions, offsets, and adv
 
 ## Glyph atlases
 
-`GlyphAtlas` packs rasterized glyphs for one font face and pixel size into one `R8` coverage texture. `Add` rasterizes
-and packs requested codepoints, `Find` returns packed metrics and texture coordinates, and `RecordPendingUploads`
-records all new region copies and their sampling barrier before text drawing.
+`GlyphCache` packs rasterized glyphs for one font face and pixel size into an area of fixed dimensions.
+`Add` rasterizes and packs requested codepoints. `Find` returns packed metrics and texture coordinates.
+Call `UploadPending` with a callback taking an offset, size and `std::span<const u8>` of tightly packed
+coverage samples. Copy the samples before the callback returns. Subsequent calls report only new glyphs.
+The font face must outlive the cache.
 
-Packing is append-only. Earlier frames cannot be sampling a region that did not exist when they were recorded, so new
-glyphs can be uploaded while those frames remain in flight. Staging storage is kept per frame-in-flight slot for the
-same reason.
+Kiki uses this same cache for Vulkan and OpenGL. Packing is append-only. Earlier frames cannot sample a
+region that did not exist when they were recorded, so new glyphs can be uploaded while those frames remain
+in flight. The Vulkan `GlyphAtlas` specialization owns the `R8` texture and per-frame staging buffers.
+Its `RecordPendingUploads` records pending region copies and a sampling barrier before drawing text.
 
 An atlas does not evict or grow. If it fills, `Add` returns false and leaves the glyph absent. The caller can create a
 larger or second atlas, or choose a fallback glyph. Precache known text to avoid rasterization during a frame; otherwise

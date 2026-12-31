@@ -1,11 +1,14 @@
 #pragma once
 
 #include "kiki/draw.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 
 namespace klvk
 {
 class KikiRenderer;
+namespace rhi
+{
+class Texture;
+}
 
 enum class TextureChannels
 {
@@ -13,15 +16,40 @@ enum class TextureChannels
     Red
 };
 
+struct UiSampler
+{
+    enum class Filter
+    {
+        Nearest,
+        Linear
+    };
+    enum class Address
+    {
+        Repeat,
+        MirroredRepeat,
+        ClampToEdge,
+        ClampToBorder
+    };
+    enum class Border
+    {
+        TransparentBlack,
+        OpaqueBlack,
+        OpaqueWhite
+    };
+    Filter magnification = Filter::Linear;
+    Filter minification = Filter::Nearest;
+    Address horizontal = Address::ClampToEdge;
+    Address vertical = Address::ClampToEdge;
+    Border border = Border::OpaqueBlack;
+};
+
 class RegisteredUiTexture
 {
 public:
-    [[nodiscard]] static vk::SamplerCreateInfo DefaultSamplerCreateInfo() noexcept;
-
     RegisteredUiTexture(
         KikiRenderer& renderer,
-        vk::ImageView image_view,
-        const vk::SamplerCreateInfo& sampler_info = DefaultSamplerCreateInfo(),
+        const rhi::Texture& texture,
+        UiSampler sampler = {},
         TextureChannels channels = TextureChannels::Rgba);
     RegisteredUiTexture(const RegisteredUiTexture&) = delete;
     RegisteredUiTexture& operator=(const RegisteredUiTexture&) = delete;

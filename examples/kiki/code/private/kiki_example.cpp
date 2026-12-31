@@ -11,7 +11,6 @@
 #include "klvk/error_handling.hpp"
 #include "klvk/rendering/instanced_sprite_renderer_2d.hpp"
 #include "klvk/texture/procedural_texture_generator.hpp"
-#include "klvk/vulkan/texture.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -57,11 +56,10 @@ class Gallery : public klvk::Application
         GetWindow().SetSize(1120, 700);
         SetClearColor({0.035f, 0.05f, 0.085f, 1.f});
         constexpr edt::Vec2<u32> size{512, 512};
-        mask_ = klvk::Texture::CreateR8(
-            GetDeviceContext(),
+        sprites_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(
+            gpu_,
             size,
             klvk::ProceduralTextureGenerator::CircleMask(size.Cast<size_t>(), 2));
-        sprites_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *mask_);
 
         auto& tree = GetUi().tree;
         auto& inspector = tree.Get(tree.Create<kiki::Window>(
@@ -204,7 +202,7 @@ class Gallery : public klvk::Application
     kiki::Handle<kiki::Checkbox> visible_;
     kiki::Handle<kiki::Slider<float>> radius_, angle_, diameter_;
     kiki::Handle<kiki::Button> undo_;
-    std::unique_ptr<klvk::Texture> mask_;
+    klvk::rhi::Graphics gpu_{*this};
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> sprites_;
 };
 

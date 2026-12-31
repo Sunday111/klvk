@@ -1,15 +1,19 @@
 // Port of particles.vert. COLOR_FUNCTION is a specialization constant
 // (constant_id 0, matching particles.shader.json).
 
+#ifdef KLVK_OPENGL
+#ifndef COLOR_FUNCTION
+#define COLOR_FUNCTION 0
+#endif
+#else
 [[vk::constant_id(0)]] const int COLOR_FUNCTION = 0;
+#endif
 
 struct Particle
 {
-    float4 position;
-    float4 velocity;
+    [[vk::location(0)]] float4 position : POSITION;
+    [[vk::location(1)]] float4 velocity : TEXCOORD0;
 };
-
-[[vk::binding(0, 0)]] StructuredBuffer<Particle> particles;
 
 struct Graphics
 {
@@ -19,7 +23,11 @@ struct Graphics
     float4 body_b;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<Graphics> graphics;
+#else
 [[vk::push_constant]] Graphics graphics;
+#endif
 
 struct VertexOutput
 {
@@ -29,10 +37,8 @@ struct VertexOutput
 };
 
 [shader("vertex")]
-VertexOutput main(uint vertex_index: SV_VertexID)
+VertexOutput main(Particle particle)
 {
-    const Particle particle = particles[vertex_index];
-
     VertexOutput output;
     output.position = mul(graphics.mvp, float4(particle.position.xyz, 1.0));
     output.point_size = 2.0;

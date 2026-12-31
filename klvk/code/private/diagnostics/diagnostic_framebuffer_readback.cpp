@@ -204,9 +204,30 @@ void DiagnosticFramebufferReadback::ProcessReadback(PendingReadback& readback, D
     const size_t pixel_count = CheckedPixelCount(readback.extent);
     std::vector<std::byte> pixels(pixel_count * 4);
     readback.buffer.Read(pixels);
-    if (readback.checkpoint_frame.has_value()) RecordCheckpoint(*readback.checkpoint_frame, pixels);
-    for (const auto& capture : readback.outputs) WriteCapture(capture, readback.extent, pixels, bgra);
-    if (readback.video_frame.has_value()) video.WriteFrame(std::move(pixels), bgra, *readback.video_frame);
+    ProcessPixels(
+        {readback.extent.width, readback.extent.height},
+        std::move(pixels),
+        bgra,
+        readback.outputs,
+        readback.checkpoint_frame,
+        readback.video_frame,
+        video);
+}
+
+void DiagnosticFramebufferReadback::ProcessPixels(
+    edt::Vec2<u32> size,
+    std::vector<std::byte> pixels,
+    bool bgra,
+    std::span<const CaptureConfig> outputs,
+    std::optional<u64> checkpoint_frame,
+    std::optional<u64> video_frame,
+    DiagnosticVideoRecorder& video)
+{
+    const vk::Extent2D extent{size.x(), size.y()};
+    ErrorHandling::Ensure(pixels.size() == CheckedPixelCount(extent) * 4, "Unexpected readback buffer size");
+    if (checkpoint_frame) RecordCheckpoint(*checkpoint_frame, pixels);
+    for (const auto& capture : outputs) WriteCapture(capture, extent, pixels, bgra);
+    if (video_frame) video.WriteFrame(std::move(pixels), bgra, *video_frame);
 }
 
 void DiagnosticFramebufferReadback::ProcessCompletedFrame(size_t frame_in_flight, DiagnosticVideoRecorder& video)

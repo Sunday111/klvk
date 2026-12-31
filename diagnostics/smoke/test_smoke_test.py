@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
@@ -117,10 +118,81 @@ class SmokeTestTests(unittest.TestCase):
             smoke_test.validate_capture_manifest(output, [case], suite)
             manifest = output / "manifest.json"
             original = smoke_test.load_json(manifest)
-            for change in ({"cases": []}, {"suite_fingerprint": "stale"}):
+            self.assertIsNone(original["requested_api"])
+            for change in ({"cases": []}, {"suite_fingerprint": "stale"}, {"requested_api": "invalid"}):
                 manifest.write_text(json.dumps(original | change), encoding="utf-8")
                 with self.assertRaises(smoke_test.SmokeTestError):
                     smoke_test.validate_capture_manifest(output, [case], suite)
+
+    def test_capture_forwards_api_to_each_example_and_records_it_in_comparisons(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "yae_project.json").write_text("{}", encoding="utf-8")
+            source = smoke_test.SUITE_DIRECTORY / "configs" / "rendering.json"
+            cases = [{"name": name, "target": name, "config": str(source)} for name in ("first", "second")]
+            suite = root / "suite.json"
+            suite.write_text(json.dumps({"version": 1, "cases": cases}), encoding="utf-8")
+            parser = smoke_test.make_parser()
+            for api in ("auto", "opengl", "vulkan"):
+                output = root / api
+                args = parser.parse_args([
+                    "--suite", str(suite), "capture", "--project-dir", str(root),
+                    "--output", str(output), "--api", api,
+                ])
+
+                def render(command: list[str], *, cwd: Path, check: bool) -> None:
+                    self.assertEqual(command[3:6], ["--", "--klvk", "run"])
+                    self.assertEqual(command[7:], ["--api", api])
+                    for capture in smoke_test.load_json(Path(command[6]))["captures"]:
+                        write_ppm(Path(capture["path"]), 1, 1, bytes(3))
+
+                with patch.object(smoke_test, "git_output", return_value=""), patch.object(
+                    smoke_test.subprocess, "run", side_effect=render
+                ) as run:
+                    smoke_test.capture(args)
+                    self.assertEqual(run.call_count, len(cases))
+                self.assertEqual(smoke_test.validate_capture_manifest(output, cases, suite), api)
+
+            diff = root / "diff"
+            smoke_test.compare(parser.parse_args([
+                "--suite", str(suite), "compare", "--baseline", str(root / "vulkan"),
+                "--candidate", str(root / "opengl"), "--diff-output", str(diff),
+            ]))
+            report = smoke_test.load_json(diff / "report.json")
+            self.assertEqual(report["baseline_requested_api"], "vulkan")
+            self.assertEqual(report["candidate_requested_api"], "opengl")
+            self.assertEqual(report["changed_images"], 0)
+            flags = ["--suite", str(suite), "compare", "--baseline", str(root / "vulkan"),
+                     "--candidate", str(root / "opengl"), "--diff-output", str(diff)]
+            frame = root / "opengl/first/early.ppm"
+            write_ppm(frame, 1, 1, bytes([0, 1, 0]))
+            with self.assertRaises(smoke_test.SmokeTestError):
+                smoke_test.compare(parser.parse_args(flags))
+            flags.append("--cross-api")
+            smoke_test.compare(parser.parse_args(flags))
+            write_ppm(frame, 1, 1, bytes([33, 0, 0]))
+            with self.assertRaises(smoke_test.SmokeTestError):
+                smoke_test.compare(parser.parse_args(flags + ["--max-mean-delta", "12"]))
+            with self.assertRaises(smoke_test.SmokeTestError):
+                smoke_test.compare(parser.parse_args(flags + ["--max-outlier-fraction", "1"]))
+            flags[flags.index(str(root / "opengl"))] = str(root / "auto")
+            with self.assertRaises(smoke_test.SmokeTestError):
+                smoke_test.compare(parser.parse_args(flags))
+
+    def test_capture_rejects_unknown_api(self) -> None:
+        with patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit) as raised:
+            smoke_test.make_parser().parse_args(["capture", "--output", "unused", "--api", "invalid"])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_default_cases_have_offscreen_fixed_clock_captures(self) -> None:
+        cases = smoke_test.load_suite(smoke_test.DEFAULT_SUITE)
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                config = smoke_test.load_json(smoke_test.SUITE_DIRECTORY / case["config"])
+                self.assertEqual(config["presentation"], "offscreen")
+                self.assertEqual(config["clock"], {"mode": "fixed", "step_ns": 16666667})
+                self.assertTrue(config["captures"])
+                self.assertTrue(all(entry["path"].endswith(".ppm") for entry in config["captures"]))
 
     def test_suite_fingerprint_tracks_semantic_config_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

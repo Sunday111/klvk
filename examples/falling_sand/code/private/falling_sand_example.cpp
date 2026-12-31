@@ -14,8 +14,6 @@
 #include "klvk/events/mouse_events.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/rendering/instanced_sprite_renderer_2d.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/texture.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -146,9 +144,7 @@ class FallingSandApp : public klvk::Application
         GetWindow().SetTitle("Painter 2d");
         SetTargetFramerate(90.f);
 
-        constexpr std::array<u8, 1> white{255};
-        texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {1, 1}, white);
-        renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *texture_);
+        renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_);
         grid_.containers.reserve(64);
     }
 
@@ -308,14 +304,8 @@ class FallingSandApp : public klvk::Application
         camera_.zoom = std::max(std::pow(1.1f, zoom_power_), 0.1f);
     }
 
-public:
-    ~FallingSandApp() override
-    {
-        if (renderer_) GetDeviceContext().WaitIdle();
-    }
-
 private:
-    std::unique_ptr<klvk::Texture> texture_;
+    klvk::rhi::Graphics gpu_{*this};
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> renderer_;
     std::unique_ptr<klvk::events::IEventListener> listener_;
     klvk::events::EventSubscription listener_subscription_;

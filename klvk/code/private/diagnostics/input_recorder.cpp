@@ -132,6 +132,7 @@ void DiagnosticInputRecorder::Write(
     config.input = input_;
     config.dialogs = dialogs_;
     config.application = application;
+    config.rendering = rendering_;
     // Replay the whole session, not just up to the last event: what a recording
     // is meant to reproduce often appears in the frames after the final input.
     // The floor keeps the last event's effect rendered even if the session ended

@@ -290,6 +290,7 @@ RunConfig RunConfigJson::Read(const JsonReader& root, bool recording)
         "This recording uses an obsolete ImGui layout. Record a new session with Kiki.");
     root.EnsureKnownKeys(
         {"version",
+         "rendering",
          "presentation",
          "size",
          "initial_cursor_position",
@@ -359,6 +360,11 @@ RunConfig RunConfigJson::Read(const JsonReader& root, bool recording)
     if (const auto video = root.OptionalField("video")) config.video = ReadVideo(*video);
     ReadExit(root, config);
     if (const auto checkpoints = root.OptionalField("checkpoints")) config.checkpoints = ReadCheckpoints(*checkpoints);
+    if (const auto rendering = root.OptionalField("rendering"))
+    {
+        rendering->EnsureObject();
+        config.rendering = rhi::ParseSettings(rendering->Value().dump());
+    }
     if (const auto application = root.OptionalField("application"))
     {
         application->EnsureObject();

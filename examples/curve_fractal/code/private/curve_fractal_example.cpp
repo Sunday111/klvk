@@ -1,9 +1,3 @@
-#ifndef VK_NO_PROTOTYPES
-#define VK_NO_PROTOTYPES
-#endif
-
-#include <vk_mem_alloc.h>
-
 #include <bit>
 #include <condition_variable>
 #include <edt/math/math.hpp>
@@ -23,11 +17,7 @@
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/rendering/curve_renderer_2d.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -151,19 +141,17 @@ class CurveFractalApp : public klvk::Application
     static constexpr Vec2<u32> kFramebufferResolution{3840, 2160};
     static constexpr size_t kMaxCurves = 10'000;
     static constexpr size_t kMaxCurvesPerFrame = 100;
-    static constexpr vk::Format kOffscreenFormat = vk::Format::eR32G32B32A32Sfloat;
     static constexpr float kCurveThickness = 1.f;
     static constexpr float kSegmentPixelLength = 8.f;
 
     using ControlPoint = klvk::CurveRenderer2d::ControlPoint;
 
-    struct OffscreenTarget
+    klvk::rhi::Requirements GetGraphicsRequirements() const override
     {
-        vk::Image image = nullptr;
-        VmaAllocation allocation = nullptr;
-        vk::UniqueImageView view;
-        bool initialized = false;
-    };
+        klvk::rhi::Requirements requirements;
+        requirements[klvk::rhi::Feature::FloatAccumulation] = true;
+        return requirements;
+    }
 
     void Initialize() override
     {
@@ -174,17 +162,17 @@ class CurveFractalApp : public klvk::Application
         listener_ = klvk::events::EventListenerMethodCallbacks<&CurveFractalApp::OnMouseScroll>::CreatePtr(this);
         listener_subscription_ = GetEventManager().AddEventListener(*listener_);
 
-        CreateDisplayResources();
-        CreateOffscreenTarget();
-        renderers_.reserve(kMaxCurvesPerFrame);
-        for (size_t i = 0; i != kMaxCurvesPerFrame; ++i)
-        {
-            renderers_.emplace_back(
-                std::make_unique<klvk::CurveRenderer2d>(
-                    *this,
-                    kOffscreenFormat,
-                    klvk::CurveRenderer2d::CompositeMode::Accumulate));
-        }
+        const auto shader_dir = GetShaderDir() / "curve_fractal";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "textured_quad.vert.slang",
+            .fragment = shader_dir / "textured_quad.frag.slang",
+            .textures = 1,
+        });
+        target_ = gpu_.CreateTarget(kFramebufferResolution, klvk::rhi::Target::RGBA32Float);
+        renderer_ = std::make_unique<klvk::CurveRenderer2d>(
+            gpu_,
+            klvk::CurveRenderer2d::CompositeMode::Accumulate,
+            klvk::rhi::Target::RGBA32Float);
         draw_batch_.resize(kMaxCurvesPerFrame);
 
         const auto initial_viewport = klvk::Viewport::FromWindowSize(GetWindow().GetSize());
@@ -251,78 +239,6 @@ class CurveFractalApp : public klvk::Application
         }
     }
 
-    void CreateDisplayResources()
-    {
-        auto& context = GetDeviceContext();
-        const vk::Device device = context.GetDevice();
-        descriptor_sets_ =
-            klvk::DescriptorSets::Builder(context)
-                .Binding(0, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
-                .Build();
-        const vk::SamplerCreateInfo sampler_info = vk::SamplerCreateInfo{}
-                                                       .setMagFilter(vk::Filter::eLinear)
-                                                       .setMinFilter(vk::Filter::eLinear)
-                                                       .setMipmapMode(vk::SamplerMipmapMode::eNearest)
-                                                       .setAddressModeU(vk::SamplerAddressMode::eClampToBorder)
-                                                       .setAddressModeV(vk::SamplerAddressMode::eClampToBorder)
-                                                       .setAddressModeW(vk::SamplerAddressMode::eClampToBorder);
-        sampler_ = device.createSamplerUnique(sampler_info);
-        const auto set_layout = descriptor_sets_.GetLayoutView();
-        pipeline_layout_ = klvk::PipelineLayout{context, std::span{&set_layout, 1}};
-        pipeline_ = CreateDisplayPipeline(context);
-    }
-
-    [[nodiscard]] vk::UniquePipeline CreateDisplayPipeline(klvk::DeviceContext&)
-    {
-        const std::filesystem::path shader_dir = GetShaderDir() / "curve_fractal";
-        return klvk::GraphicsPipelineBuilder(*this)
-            .Layout(pipeline_layout_)
-            .VertexShaderFile(shader_dir / "textured_quad.vert.slang")
-            .FragmentShaderFile(shader_dir / "textured_quad.frag.slang")
-            .Build();
-    }
-
-    void CreateOffscreenTarget()
-    {
-        auto& context = GetDeviceContext();
-        const vk::ImageCreateInfo image_info =
-            vk::ImageCreateInfo{}
-                .setImageType(vk::ImageType::e2D)
-                .setFormat(kOffscreenFormat)
-                .setExtent(vk::Extent3D{kFramebufferResolution.x(), kFramebufferResolution.y(), 1})
-                .setMipLevels(1)
-                .setArrayLayers(1)
-                .setSamples(vk::SampleCountFlagBits::e1)
-                .setTiling(vk::ImageTiling::eOptimal)
-                .setUsage(vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled)
-                .setSharingMode(vk::SharingMode::eExclusive)
-                .setInitialLayout(vk::ImageLayout::eUndefined);
-        VmaAllocationCreateInfo allocation_info{};
-        allocation_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        const VkImageCreateInfo& raw_image_info = image_info;
-        VkImage raw_image = nullptr;
-        klvk::VulkanCheck(
-            static_cast<vk::Result>(vmaCreateImage(
-                context.GetAllocator(),
-                &raw_image_info,
-                &allocation_info,
-                &raw_image,
-                &target_.allocation,
-                nullptr)));
-        target_.image = raw_image;
-        const vk::ImageSubresourceRange subresource_range = vk::ImageSubresourceRange{}
-                                                                .setAspectMask(vk::ImageAspectFlagBits::eColor)
-                                                                .setLevelCount(1)
-                                                                .setLayerCount(1);
-        const vk::ImageViewCreateInfo view_info = vk::ImageViewCreateInfo{}
-                                                      .setImage(target_.image)
-                                                      .setViewType(vk::ImageViewType::e2D)
-                                                      .setFormat(kOffscreenFormat)
-                                                      .setSubresourceRange(subresource_range);
-        target_.view = context.GetDevice().createImageViewUnique(view_info);
-        descriptor_sets_.WriteImage(0, 0, target_.view.get(), sampler_.get());
-    }
-
     size_t DrainProducedCurves()
     {
         std::scoped_lock lock(queue_mutex_);
@@ -336,54 +252,8 @@ class CurveFractalApp : public klvk::Application
         return count;
     }
 
-    void BeforeSwapchainRender(vk::CommandBuffer command_buffer) override
+    void BeforeSwapchainRender() override
     {
-        const vk::ImageLayout old_layout =
-            target_.initialized ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined;
-        const vk::ImageSubresourceRange subresource_range = vk::ImageSubresourceRange{}
-                                                                .setAspectMask(vk::ImageAspectFlagBits::eColor)
-                                                                .setLevelCount(1)
-                                                                .setLayerCount(1);
-        vk::ImageMemoryBarrier2 barrier =
-            vk::ImageMemoryBarrier2{}
-                .setSrcStageMask(
-                    target_.initialized ? vk::PipelineStageFlagBits2::eFragmentShader
-                                        : vk::PipelineStageFlagBits2::eNone)
-                .setSrcAccessMask(
-                    target_.initialized ? vk::AccessFlagBits2::eShaderSampledRead : vk::AccessFlagBits2::eNone)
-                .setDstStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-                .setDstAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
-                .setOldLayout(old_layout)
-                .setNewLayout(vk::ImageLayout::eColorAttachmentOptimal)
-                .setSrcQueueFamilyIndex(vk::QueueFamilyIgnored)
-                .setDstQueueFamilyIndex(vk::QueueFamilyIgnored)
-                .setImage(target_.image)
-                .setSubresourceRange(subresource_range);
-        const vk::DependencyInfo dependency = vk::DependencyInfo{}.setImageMemoryBarriers(barrier);
-        command_buffer.pipelineBarrier2(dependency);
-        const vk::RenderingAttachmentInfo attachment =
-            vk::RenderingAttachmentInfo{}
-                .setImageView(target_.view.get())
-                .setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-                .setLoadOp(target_.initialized ? vk::AttachmentLoadOp::eLoad : vk::AttachmentLoadOp::eClear)
-                .setStoreOp(vk::AttachmentStoreOp::eStore);
-        const vk::RenderingInfo rendering_info =
-            vk::RenderingInfo{}
-                .setRenderArea(vk::Rect2D{{}, {kFramebufferResolution.x(), kFramebufferResolution.y()}})
-                .setLayerCount(1)
-                .setColorAttachments(attachment);
-        command_buffer.beginRendering(rendering_info);
-        const vk::Viewport offscreen_viewport = vk::Viewport{}
-                                                    .setY(static_cast<float>(kFramebufferResolution.y()))
-                                                    .setWidth(static_cast<float>(kFramebufferResolution.x()))
-                                                    .setHeight(-static_cast<float>(kFramebufferResolution.y()))
-                                                    .setMinDepth(0.f)
-                                                    .setMaxDepth(1.f);
-        const vk::Rect2D scissor =
-            vk::Rect2D{}.setExtent(vk::Extent2D{kFramebufferResolution.x(), kFramebufferResolution.y()});
-        command_buffer.setViewport(0, std::span{&offscreen_viewport, 1});
-        command_buffer.setScissor(0, std::span{&scissor, 1});
-
         // The offscreen pass renders at kFramebufferResolution, so the curve
         // renderer's viewport_size (which its coverage math keys pixel-space
         // distance on) and the camera aspect must both use that target size, not
@@ -397,40 +267,23 @@ class CurveFractalApp : public klvk::Application
         const float target_scale =
             static_cast<float>(kFramebufferResolution.y()) / static_cast<float>(GetWindow().GetSize().y());
         const size_t curve_count = DrainProducedCurves();
-        for (size_t i = 0; i != curve_count; ++i)
-        {
-            renderers_[i]->Draw(
-                draw_batch_[i],
-                viewport.size.Cast<float>(),
-                transforms_.world_to_view,
-                kCurveThickness * target_scale,
-                kSegmentPixelLength * target_scale);
-        }
-        command_buffer.endRendering();
-
-        barrier.srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
-        barrier.srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite;
-        barrier.dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
-        barrier.dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead;
-        barrier.oldLayout = vk::ImageLayout::eColorAttachmentOptimal;
-        barrier.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-        command_buffer.pipelineBarrier2(dependency);
-        target_.initialized = true;
+        gpu_.BeginTarget(target_, {}, initialized_);
+        renderer_->DrawBatch(
+            std::span{draw_batch_}.first(curve_count),
+            viewport.size.Cast<float>(),
+            transforms_.world_to_view,
+            kCurveThickness * target_scale,
+            kSegmentPixelLength * target_scale);
+        gpu_.EndTarget();
+        initialized_ = true;
     }
 
     void Tick() override
     {
         klvk::Application::Tick();
-        const vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const vk::DescriptorSet descriptor_set = descriptor_sets_.Get(0);
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&descriptor_set, 1},
-            {});
-        command_buffer.draw(6, 1, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetTexture(0, target_);
+        gpu_.Draw(6);
         HandleInput();
     }
 
@@ -463,17 +316,6 @@ public:
         for (std::jthread& producer : producers_) producer.request_stop();
         queue_not_full_.notify_all();
         producers_.clear();
-        renderers_.clear();
-
-        // The offscreen accumulation image is VMA-owned, so reset its view before
-        // destroying the image. Application::Run already waited for the device to go idle.
-        if (target_.image)
-        {
-            auto& context = GetDeviceContext();
-            target_.view.reset();
-            const VkImage raw_image = target_.image;
-            vmaDestroyImage(context.GetAllocator(), raw_image, target_.allocation);
-        }
     }
 
 private:
@@ -488,12 +330,11 @@ private:
     std::condition_variable_any queue_not_full_;
     std::vector<std::vector<ControlPoint>> produced_curves_;
     std::vector<std::vector<ControlPoint>> draw_batch_;
-    std::vector<std::unique_ptr<klvk::CurveRenderer2d>> renderers_;
-    OffscreenTarget target_{};
-    klvk::DescriptorSets descriptor_sets_;
-    vk::UniqueSampler sampler_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    std::unique_ptr<klvk::CurveRenderer2d> renderer_;
+    klvk::rhi::Texture target_;
+    klvk::rhi::Pipeline pipeline_;
+    bool initialized_ = false;
 };
 
 void Main(int argc, char** argv)

@@ -8,7 +8,11 @@ struct Graphics
     float4 body_b;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<Graphics> graphics;
+#else
 [[vk::push_constant]] Graphics graphics;
+#endif
 
 struct VertexOutput
 {
@@ -18,8 +22,14 @@ struct VertexOutput
 };
 
 [shader("vertex")]
+#ifdef KLVK_OPENGL
+VertexOutput main()
+{
+    const uint vertex_index = klvkVertexID();
+#else
 VertexOutput main(uint vertex_index: SV_VertexID)
 {
+#endif
     const float3 position = vertex_index == 0 ? graphics.body_a.xyz : graphics.body_b.xyz;
     VertexOutput output;
     output.position = mul(graphics.mvp, float4(position, 1.0));

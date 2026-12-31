@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "diagnostic_test_support.hpp"
+#include "diagnostics/diagnostic_video_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/image/image_decoder.hpp"
@@ -62,11 +63,19 @@ private:
         const vk::Extent2D extent{2, 1};
 
         const std::filesystem::path rgba = root / "nested" / "rgba.ppm";
-        DiagnosticFramebufferReadback::WriteCapture(
-            {.frame = 1, .time_ns = std::nullopt, .path = rgba},
-            extent,
-            pixels,
-            false);
+        DiagnosticFramebufferReadback readback(0, std::nullopt);
+        DiagnosticVideoRecorder video(RunConfig{});
+        const std::vector outputs{CaptureConfig{.frame = 1, .time_ns = std::nullopt, .path = rgba}};
+        tests::EnsureThrows(
+            [&] { readback.ProcessPixels({2, 2}, pixels, false, outputs, 1, std::nullopt, video); },
+            "readback accepted truncated RGBA data");
+        tests::Ensure(
+            readback.GetCheckpoints().empty() && !std::filesystem::exists(rgba),
+            "invalid readback produced output");
+        readback.ProcessPixels({2, 1}, pixels, false, outputs, 1, std::nullopt, video);
+        tests::Ensure(
+            readback.GetCheckpoints() == std::vector{Checkpoint{1, DiagnosticFramebufferReadback::HashPixels(pixels)}},
+            "synchronous readback lost its checkpoint");
         tests::Ensure(Read(rgba) == Ppm({1, 2, 3, 250, 128, 0}), "RGBA PPM channels were reordered");
 
         const std::filesystem::path bgra = root / "bgra.ppm";

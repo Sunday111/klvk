@@ -4,16 +4,11 @@
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/texture/procedural_texture_generator.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/texture.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
 
-// Matches the push constant block in textured_quad_2d.vert.
+// Matches the constant block in textured_quad_2d.vert.
 struct PushConstants
 {
     edt::Vec4f color{1.f, 0.f, 0.f, 1.f};
@@ -31,72 +26,40 @@ class TexturedQuadApp : public klvk::Application
         GetWindow().SetSize(1000, 1000);
         GetWindow().SetTitle("Textured Quad");
 
-        klvk::DeviceContext& context = GetDeviceContext();
-
         // Generate circle mask texture
         {
             constexpr auto size = edt::Vec2<size_t>{} + 128;
             const auto pixels = klvk::ProceduralTextureGenerator::CircleMask(size, 2);
-            texture_ = klvk::Texture::CreateR8(context, size.Cast<u32>(), std::span{pixels});
+            texture_ = gpu_.CreateR8(size.Cast<u32>(), std::span{pixels});
         }
 
-        // Descriptor set that binds the texture to the fragment shader
-        descriptor_sets_ =
-            klvk::DescriptorSets::Builder(context)
-                .Binding(0, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
-                .Build();
-        descriptor_sets_.WriteImage(0, 0, texture_->GetView(), texture_->GetSampler());
-
-        // Pipeline
-        {
-            const vk::PushConstantRange push_constant_range =
-                vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eVertex).setSize(sizeof(PushConstants));
-            const auto set_layout = descriptor_sets_.GetLayoutView();
-            pipeline_layout_ =
-                klvk::PipelineLayout{context, std::span{&set_layout, 1}, std::span{&push_constant_range, 1}};
-
-            const std::filesystem::path shader_dir = GetShaderDir() / "textured_quad_2d";
-            pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                            .Layout(pipeline_layout_)
-                            .VertexShaderFile(shader_dir / "textured_quad_2d.vert.slang")
-                            .FragmentShaderFile(shader_dir / "textured_quad_2d.frag.slang")
-                            .AlphaBlend()
-                            .Build();
-        }
+        const auto shader_dir = GetShaderDir() / "textured_quad_2d";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "textured_quad_2d.vert.slang",
+            .fragment = shader_dir / "textured_quad_2d.frag.slang",
+            .textures = 1,
+            .constant_bytes = sizeof(PushConstants),
+            .blend = klvk::rhi::Blend::Straight,
+        });
     }
 
     void Tick() override
     {
         klvk::Application::Tick();
 
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const vk::DescriptorSet descriptor_set = descriptor_sets_.Get(0);
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&descriptor_set, 1},
-            {});
-
         const PushConstants push_constants{
             .color = edt::Math::GetRainbowColorsA(GetTimeSeconds()).Cast<float>() / 255.f,
         };
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(push_constants),
-            &push_constants);
-
-        command_buffer.draw(6, 1, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetTexture(0, texture_);
+        gpu_.SetConstants(std::as_bytes(std::span{&push_constants, 1}));
+        gpu_.Draw(6);
     }
 
 private:
-    std::unique_ptr<klvk::Texture> texture_;
-    klvk::DescriptorSets descriptor_sets_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    klvk::rhi::Texture texture_;
+    klvk::rhi::Pipeline pipeline_;
 };
 
 void Main(int argc, char** argv)

@@ -12,15 +12,9 @@
 #include "klvk/events/event_manager.hpp"
 #include "klvk/events/keyboard_events.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/text/glyph_atlas.hpp"
+#include "klvk/rhi/graphics.hpp"
+#include "klvk/text/glyph_cache.hpp"
 #include "klvk/ui/texture_viewer.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/texture.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -53,7 +47,7 @@ struct GlyphVertex
     Vec2f uv{};
 };
 
-// Matches the push constant block in glyph.vert and glyph.frag.
+// Matches the constant block in glyph.vert and glyph.frag.
 struct PushConstants
 {
     Vec2f inverse_half_extent{};
@@ -73,30 +67,19 @@ class TextApp : public klvk::Application
 
         font_ = klvk::FontFace::FromFile(GetContentDir() / "fonts" / "JetBrainsMonoNerdFontMono-Regular.ttf");
 
-        klvk::DeviceContext& context = GetDeviceContext();
-        descriptor_sets_ =
-            klvk::DescriptorSets::Builder(context)
-                .Binding(0, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
-                .Build(kFramesInFlight);
-
-        const vk::PushConstantRange push_constant_range =
-            vk::PushConstantRange{}
-                .setStageFlags(vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment)
-                .setOffset(0)
-                .setSize(sizeof(PushConstants));
-        const std::array set_layouts{descriptor_sets_.GetLayoutView()};
-        pipeline_layout_ = klvk::PipelineLayout{context, set_layouts, std::span{&push_constant_range, 1}};
-
-        const std::filesystem::path shader_dir = GetShaderDir() / "text";
-        pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                        .Layout(pipeline_layout_)
-                        .VertexShaderFile(shader_dir / "glyph.vert.slang")
-                        .FragmentShaderFile(shader_dir / "glyph.frag.slang")
-                        .VertexBinding(0, sizeof(GlyphVertex), vk::VertexInputRate::eVertex)
-                        .VertexAttribute(0, 0, vk::Format::eR32G32Sfloat, 0)
-                        .VertexAttribute(1, 0, vk::Format::eR32G32Sfloat, sizeof(Vec2f))
-                        .AlphaBlend()
-                        .Build();
+        const auto shader_dir = GetShaderDir() / "text";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "glyph.vert.slang",
+            .fragment = shader_dir / "glyph.frag.slang",
+            .bindings = {{0, sizeof(GlyphVertex)}},
+            .attributes =
+                {{0, 0, klvk::rhi::VertexFormat::Float2, offsetof(GlyphVertex, position)},
+                 {1, 0, klvk::rhi::VertexFormat::Float2, offsetof(GlyphVertex, uv)}},
+            .textures = 1,
+            .constant_bytes = sizeof(PushConstants),
+            .blend = klvk::rhi::Blend::Straight,
+            .constant_stage = klvk::rhi::Stage::Both,
+        });
 
         // A seed from the run config keeps a scripted run reproducible.
         const nlohmann::json* config = GetRunApplicationConfig();
@@ -121,29 +104,24 @@ class TextApp : public klvk::Application
 
     // An atlas is built once per size and kept. Nothing it packed is ever thrown
     // away, which is what the append-only invariant it relies on requires.
-    [[nodiscard]] klvk::GlyphAtlas& AtlasForCurrentSize()
+    [[nodiscard]] klvk::GlyphCache& AtlasForCurrentSize()
     {
-        std::unique_ptr<klvk::GlyphAtlas>& atlas = atlases_[size_index_];
+        std::unique_ptr<klvk::GlyphCache>& atlas = atlases_[size_index_];
         if (atlas) return *atlas;
 
-        atlas = std::make_unique<klvk::GlyphAtlas>(
-            GetDeviceContext(),
-            *font_,
-            kPixelSizes[size_index_],
-            edt::Vec2<u32>{} + (kPixelSizes[size_index_] * kAtlasGlyphsPerRow),
-            kFramesInFlight);
+        const u32 side = kPixelSizes[size_index_] * kAtlasGlyphsPerRow;
+        textures_[size_index_] = gpu_.CreateR8({side, side}, std::vector<u8>(side * side));
+        atlas = std::make_unique<klvk::GlyphCache>(*font_, kPixelSizes[size_index_], edt::Vec2<u32>{side, side});
         klvk::ErrorHandling::Ensure(atlas->Add(kPrecached), "The precached glyphs do not fit the atlas");
         return *atlas;
     }
 
     void DrawAtlasWindow()
     {
-        const klvk::GlyphAtlas& atlas = AtlasForCurrentSize();
-        const klvk::Texture& texture = atlas.GetTexture();
+        const klvk::GlyphCache& atlas = AtlasForCurrentSize();
         atlas_viewer_.Draw(
             *this,
-            texture.GetView(),
-            texture.GetSize(),
+            textures_[size_index_],
             fmt::format("{} px glyphs", atlas.GetPixelSize()),
             nullptr,
             klvk::TextureChannels::Red);
@@ -162,7 +140,7 @@ class TextApp : public klvk::Application
     // is the path a real caller hits for anything it did not precache.
     void AppendRandomCharacter()
     {
-        klvk::GlyphAtlas& atlas = AtlasForCurrentSize();
+        klvk::GlyphCache& atlas = AtlasForCurrentSize();
         std::uniform_int_distribution<size_t> pick{0, kAlphabet.size() - 1};
         const char32_t codepoint = kAlphabet[pick(random_)];
         if (!atlas.Contains(codepoint))
@@ -176,7 +154,7 @@ class TextApp : public klvk::Application
     [[nodiscard]] std::vector<GlyphVertex> BuildVertices() const
     {
         const Vec2f extent = GetWindow().GetFramebufferSize().Cast<float>();
-        const klvk::GlyphAtlas& atlas = *atlases_[size_index_];
+        const klvk::GlyphCache& atlas = *atlases_[size_index_];
         const float line_height = atlas.GetLineHeight();
 
         std::vector<GlyphVertex> vertices;
@@ -185,7 +163,7 @@ class TextApp : public klvk::Application
         Vec2f pen{line_height * 0.5f, line_height};
         for (const char32_t codepoint : text_)
         {
-            const std::optional<klvk::GlyphAtlas::Glyph> glyph = atlas.Find(codepoint);
+            const std::optional<klvk::GlyphCache::Glyph> glyph = atlas.Find(codepoint);
             if (!glyph.has_value()) continue;
 
             if (pen.x() + glyph->advance > extent.x() - (line_height * 0.5f))
@@ -214,7 +192,7 @@ class TextApp : public klvk::Application
 
     // Copies into the atlas have to be recorded outside a render pass, and before
     // the one that samples them.
-    void BeforeSwapchainRender(vk::CommandBuffer command_buffer) override
+    void BeforeSwapchainRender() override
     {
         if (pending_next_size_)
         {
@@ -228,7 +206,14 @@ class TextApp : public klvk::Application
             AppendRandomCharacter();
         }
 
-        AtlasForCurrentSize().RecordPendingUploads(command_buffer, GetFrameInFlightIndex());
+        AtlasForCurrentSize().UploadPendingBatch(
+            [&](std::span<const klvk::GlyphCache::PendingGlyph> glyphs)
+            {
+                std::vector<klvk::rhi::R8Region> regions;
+                regions.reserve(glyphs.size());
+                for (const auto& glyph : glyphs) regions.push_back({glyph.offset, glyph.size, glyph.coverage});
+                gpu_.UploadR8(textures_[size_index_], regions);
+            });
     }
 
     void Tick() override
@@ -240,15 +225,9 @@ class TextApp : public klvk::Application
         if (vertices.empty()) return;
 
         const size_t frame_index = GetFrameInFlightIndex();
-        const auto& texture = AtlasForCurrentSize().GetTexture();
-        if (bound_atlases_[frame_index] != texture.GetView())
-        {
-            descriptor_sets_.WriteImage(frame_index, 0, texture.GetView(), texture.GetSampler());
-            bound_atlases_[frame_index] = texture.GetView();
-        }
         const size_t bytes = vertices.size() * sizeof(GlyphVertex);
         EnsureVertexCapacity(frame_index, bytes);
-        vertex_buffers_[frame_index].Write(std::as_bytes(std::span{vertices}), 0);
+        vertex_buffers_[frame_index].Write(std::as_bytes(std::span{vertices}));
 
         const Vec2f extent = GetWindow().GetFramebufferSize().Cast<float>();
         const PushConstants push_constants{
@@ -256,57 +235,34 @@ class TextApp : public klvk::Application
             .color = {0.95f, 0.93f, 0.85f, 1.f},
         };
 
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const std::array descriptor_set{descriptor_sets_.Get(frame_index)};
-        const std::array buffers{vertex_buffers_[frame_index].GetHandle()};
-        const std::array<vk::DeviceSize, 1> offsets{0};
-
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer
-            .bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.GetHandle(), 0, descriptor_set, {});
-        command_buffer.bindVertexBuffers(0, buffers, offsets);
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-            0,
-            sizeof(push_constants),
-            &push_constants);
-        command_buffer.draw(static_cast<u32>(vertices.size()), 1, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetTexture(0, textures_[size_index_]);
+        gpu_.SetVertexBuffer(0, vertex_buffers_[frame_index]);
+        gpu_.SetConstants(std::as_bytes(std::span{&push_constants, 1}));
+        gpu_.Draw(static_cast<u32>(vertices.size()));
     }
 
     void EnsureVertexCapacity(size_t frame_index, size_t bytes)
     {
-        klvk::GpuBuffer& buffer = vertex_buffers_[frame_index];
-        if (buffer.IsValid() && buffer.GetSize() >= bytes) return;
+        auto& buffer = vertex_buffers_[frame_index];
+        if (buffer.Size() >= bytes) return;
 
-        size_t capacity = std::max<size_t>(buffer.GetSize(), 4096);
+        size_t capacity = std::max<size_t>(buffer.Size(), 4096);
         while (capacity < bytes) capacity *= 2;
 
-        GetDeviceContext().WaitIdle();
-        buffer = klvk::GpuBuffer{
-            GetDeviceContext(),
-            vk::BufferUsageFlagBits::eVertexBuffer,
-            capacity,
-            klvk::GpuBufferHostAccess::SequentialWrite};
-    }
-
-public:
-    ~TextApp() override
-    {
-        if (font_) GetDeviceContext().WaitIdle();
+        buffer = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, capacity);
     }
 
 private:
+    klvk::rhi::Graphics gpu_{*this};
+    std::array<klvk::rhi::Texture, kPixelSizes.size()> textures_;
     std::unique_ptr<klvk::FontFace> font_;
-    std::array<std::unique_ptr<klvk::GlyphAtlas>, kPixelSizes.size()> atlases_;
+    std::array<std::unique_ptr<klvk::GlyphCache>, kPixelSizes.size()> atlases_;
     klvk::TextureViewer atlas_viewer_{"Glyph atlas"};
     std::unique_ptr<klvk::events::IEventListener> key_listener_;
     klvk::events::EventSubscription key_subscription_;
-    std::array<vk::ImageView, kFramesInFlight> bound_atlases_{};
-    klvk::DescriptorSets descriptor_sets_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
-    std::array<klvk::GpuBuffer, kFramesInFlight> vertex_buffers_{};
+    klvk::rhi::Pipeline pipeline_;
+    std::array<klvk::rhi::Buffer, kFramesInFlight> vertex_buffers_;
 
     std::mt19937 random_{7};
     std::u32string text_;

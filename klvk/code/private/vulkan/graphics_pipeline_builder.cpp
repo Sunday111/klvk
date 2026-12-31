@@ -6,6 +6,7 @@
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/rhi/vulkan.hpp"
 #include "klvk/vulkan/depth_stencil_format.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
@@ -141,7 +142,7 @@ void ValidateVertexInput(
 
 GraphicsPipelineBuilder::GraphicsPipelineBuilder(Application& app)
     : app_(&app),
-      context_(&app.GetDeviceContext()),
+      context_(&app.Vulkan().GetDeviceContext()),
       blend_attachment_{vk::PipelineColorBlendAttachmentState{}.setColorWriteMask(kAllColorComponents)}
 {
 }
@@ -451,30 +452,28 @@ vk::UniquePipeline GraphicsPipelineBuilder::Build()
         ErrorHandling::Ensure(
             app_ != nullptr,
             "GraphicsPipelineBuilder: no color format set and no application to default from");
-        color_formats.front() = app_->GetSwapchainFormat();
+        color_formats.front() = app_->Vulkan().GetSwapchainFormat();
     }
-    vk::Format depth_format = vk::Format::eUndefined;
+    vk::Format depth_format = depth_format_;
     if (depth_test_)
     {
-        depth_format = depth_format_;
         if (depth_format == vk::Format::eUndefined)
         {
             ErrorHandling::Ensure(
                 app_ != nullptr,
                 "GraphicsPipelineBuilder: depth test enabled without a depth format or application");
-            depth_format = app_->GetDepthFormat();
+            depth_format = app_->Vulkan().GetDepthFormat();
         }
     }
-    vk::Format stencil_format = vk::Format::eUndefined;
+    vk::Format stencil_format = stencil_format_;
     if (stencil_test_)
     {
-        stencil_format = stencil_format_;
         if (stencil_format == vk::Format::eUndefined)
         {
             ErrorHandling::Ensure(
                 app_ != nullptr,
                 "GraphicsPipelineBuilder: stencil test enabled without a stencil format or application");
-            stencil_format = app_->GetDepthFormat();
+            stencil_format = app_->Vulkan().GetDepthFormat();
         }
         ErrorHandling::Ensure(
             FormatHasStencil(stencil_format),

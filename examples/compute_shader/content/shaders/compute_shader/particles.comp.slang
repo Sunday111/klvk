@@ -16,7 +16,11 @@ struct Simulation
     uint particle_count;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<Simulation> simulation;
+#else
 [[vk::push_constant]] Simulation simulation;
+#endif
 
 float3 force_by_body(float3 position, float3 body)
 {
@@ -26,7 +30,7 @@ float3 force_by_body(float3 position, float3 body)
 }
 
 [shader("compute")]
-[numthreads(256, 1, 1)]
+[numthreads(128, 1, 1)]
 void main(uint3 thread_id: SV_DispatchThreadID)
 {
     const uint index = thread_id.x;

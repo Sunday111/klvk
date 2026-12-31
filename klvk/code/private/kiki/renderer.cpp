@@ -8,46 +8,21 @@
 #include <unordered_set>
 #include <vector>
 
+#include "gl_quads.hpp"
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
+#include "klvk/rhi/vulkan.hpp"
 #include "klvk/text/glyph_atlas.hpp"
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/graphics_pipeline_builder.hpp"
+#include "rhi/native.hpp"
 
 namespace klvk
 {
 namespace
 {
-using edt::Vec2f;
-
-enum class Mode : u32
-{
-    Solid,
-    Glyph,
-    Grayscale,
-    Color
-};
-
-struct Quad
-{
-    Vec2f origin;
-    Vec2f horizontal;
-    Vec2f vertical;
-    Vec2f uv_min;
-    Vec2f uv_max;
-    kiki::Color color;
-    Mode mode;
-};
-static_assert(sizeof(Quad) == 48);
-
-struct Batch
-{
-    vk::Rect2D scissor;
-    vk::DescriptorSet descriptor;
-    u32 first;
-    u32 count;
-};
+using namespace kiki_detail;
 
 char32_t Decode(std::string_view& text)
 {
@@ -78,22 +53,47 @@ DescriptorSets CreateDescriptors(DeviceContext& device)
 
 struct Atlas
 {
-    GlyphAtlas glyphs;
+    std::unique_ptr<GlyphAtlas> vk_atlas;
+    std::unique_ptr<GlAtlas> gl_atlas;
+    GlyphCache& glyphs;
     DescriptorSets descriptors;
+    Binding binding;
     std::unordered_set<char32_t> overflow;
     float baseline;
 
-    Atlas(DeviceContext& device, FontFace& face, u32 size)
-        : glyphs(device, face, size, edt::Vec2<u32>{1024, 1024}, Application::kFramesInFlight),
-          descriptors(CreateDescriptors(device))
+    GlyphCache& Init(Application& app, FontFace& face, u32 size)
     {
-        const Texture& texture = glyphs.GetTexture();
-        descriptors.WriteImage(0, 0, texture.GetView(), texture.GetSampler());
+        const edt::Vec2<u32> extent{1024, 1024};
+        if (app.GetBackend() == rhi::Backend::OpenGL)
+        {
+            gl_atlas = std::make_unique<GlAtlas>(face, size, extent);
+            return *gl_atlas;
+        }
+        vk_atlas = std::make_unique<GlyphAtlas>(
+            app.Vulkan().GetDeviceContext(),
+            face,
+            size,
+            extent,
+            Application::kFramesInFlight);
+        return *vk_atlas;
+    }
+
+    Atlas(Application& app, FontFace& face, u32 size) : glyphs(Init(app, face, size))
+    {
+        if (vk_atlas)
+        {
+            const Texture& texture = vk_atlas->GetTexture();
+            descriptors = CreateDescriptors(app.Vulkan().GetDeviceContext());
+            descriptors.WriteImage(0, 0, texture.GetView(), texture.GetSampler());
+            binding.set = descriptors.Get(0);
+        }
+        else
+            binding.texture = gl_atlas->texture;
         ErrorHandling::Ensure(glyphs.Add(U"\ufffdH"), "Cannot initialise the UI glyph atlas");
         baseline = (glyphs.GetLineHeight() + glyphs.Find(U'H')->bearing.y()) * 0.5f;
     }
 
-    GlyphAtlas::Glyph Get(char32_t codepoint)
+    GlyphCache::Glyph Get(char32_t codepoint)
     {
         if (auto found = glyphs.Find(codepoint)) return *found;
         if (overflow.contains(codepoint)) return glyphs.Find(U'\ufffd').value();
@@ -140,9 +140,12 @@ struct Atlas
 
 struct Image
 {
+    std::shared_ptr<const void> texture;
     vk::UniqueSampler sampler;
     DescriptorSets descriptors;
     Mode mode;
+    std::unique_ptr<GlSampler> gl_sampler;
+    Binding binding;
 };
 
 struct Clip
@@ -199,6 +202,7 @@ struct KikiRenderer::State
     Application& app;
     std::unique_ptr<FontFace> font;
     std::unordered_map<u32, Atlas> atlases;
+    std::unique_ptr<GlQuads> gl_quads;
     PipelineLayout layout;
     vk::UniquePipeline pipeline;
     std::array<GpuBuffer, Application::kFramesInFlight> buffers;
@@ -215,10 +219,15 @@ struct KikiRenderer::State
         : app(application),
           font(FontFace::FromFile(app.GetContentDir() / "fonts" / "JetBrainsMonoNerdFontMono-Regular.ttf"))
     {
+        const auto path = app.GetShaderDir() / "kiki";
+        if (app.GetBackend() == rhi::Backend::OpenGL)
+        {
+            gl_quads = std::make_unique<GlQuads>(path);
+            return;
+        }
         const std::array layouts{ForSize(16.f).descriptors.GetLayoutView()};
         const vk::PushConstantRange push{vk::ShaderStageFlagBits::eVertex, 0, sizeof(Vec2f)};
-        layout = PipelineLayout{app.GetDeviceContext(), layouts, std::span{&push, 1}};
-        const auto path = app.GetShaderDir() / "kiki";
+        layout = PipelineLayout{app.Vulkan().GetDeviceContext(), layouts, std::span{&push, 1}};
         pipeline = GraphicsPipelineBuilder(app)
                        .Layout(layout)
                        .VertexShaderFile(path / "quad.vert.slang")
@@ -240,10 +249,10 @@ struct KikiRenderer::State
     {
         ErrorHandling::Ensure(std::isfinite(size) && size > 0.f, "Invalid font size {}", size);
         const u32 pixels = static_cast<u32>(std::clamp(std::round(size), 1.f, 128.f));
-        return atlases.try_emplace(pixels, app.GetDeviceContext(), *font, pixels).first->second;
+        return atlases.try_emplace(pixels, app, *font, pixels).first->second;
     }
 
-    void Add(vk::Rect2D scissor, vk::DescriptorSet descriptor, Quad quad)
+    void Add(vk::Rect2D scissor, Binding descriptor, Quad quad)
     {
         if (batches.empty() || batches.back().descriptor != descriptor || batches.back().scissor != scissor)
             batches.push_back({scissor, descriptor, static_cast<u32>(quads.size()), 0});
@@ -273,12 +282,12 @@ struct KikiRenderer::State
                         uv1,
                         command.color,
                         Mode::Glyph};
-                    if (clip->Trim(quad)) Add(full_scissor, atlas.descriptors.Get(0), quad);
+                    if (clip->Trim(quad)) Add(full_scissor, atlas.binding, quad);
                 });
             return;
         }
         Quad quad{position, {size.x(), 0}, {0, size.y()}, command.uv0, command.uv1, command.color, Mode::Solid};
-        vk::DescriptorSet descriptor = batches.empty() ? ForSize(16.f).descriptors.Get(0) : batches.back().descriptor;
+        Binding descriptor = batches.empty() ? ForSize(16.f).binding : batches.back().descriptor;
         if (command.line_width > 0.f)
         {
             const float length = std::hypot(size.x(), size.y());
@@ -293,7 +302,7 @@ struct KikiRenderer::State
         {
             auto image = images.find(command.texture.value);
             if (image == images.end()) return;
-            descriptor = image->second.descriptors.Get(0);
+            descriptor = image->second.binding;
             quad.mode = image->second.mode;
         }
         if (clip->Trim(quad)) Add(full_scissor, descriptor, quad);
@@ -308,14 +317,47 @@ Vec2f KikiRenderer::Measure(std::string_view text, float pixel_size)
     return state_->ForSize(pixel_size).Layout(text, pixel_size, [](Vec2f, Vec2f, Vec2f, Vec2f) {});
 }
 
-kiki::TextureId KikiRenderer::RegisterTexture(vk::ImageView view, const vk::SamplerCreateInfo& sampler, bool grayscale)
+kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSampler sampler, TextureChannels channels)
 {
-    auto& context = state_->app.GetDeviceContext();
-    Image image{
-        context.GetDevice().createSamplerUnique(sampler),
-        CreateDescriptors(context),
-        grayscale ? Mode::Grayscale : Mode::Color};
-    image.descriptors.WriteImage(0, 0, view, image.sampler.get());
+    ErrorHandling::Ensure(
+        rhi::NativeTexture::Owner(texture) == &state_->app,
+        "UI texture must belong to this application");
+    ErrorHandling::Ensure(rhi::NativeTexture::Initialized(texture), "UI texture must be initialized before use");
+    Image image{};
+    image.texture = rhi::NativeTexture::KeepAlive(texture);
+    image.mode = channels == TextureChannels::Red ? Mode::Grayscale : Mode::Color;
+    if (state_->gl_quads)
+    {
+        image.gl_sampler = std::make_unique<GlSampler>(sampler);
+        image.binding.texture = rhi::NativeTexture::Name(texture);
+        image.binding.sampler = image.gl_sampler->name;
+    }
+    else
+    {
+        constexpr std::array addresses{
+            vk::SamplerAddressMode::eRepeat,
+            vk::SamplerAddressMode::eMirroredRepeat,
+            vk::SamplerAddressMode::eClampToEdge,
+            vk::SamplerAddressMode::eClampToBorder};
+        constexpr std::array filters{vk::Filter::eNearest, vk::Filter::eLinear};
+        constexpr std::array borders{
+            vk::BorderColor::eFloatTransparentBlack,
+            vk::BorderColor::eFloatOpaqueBlack,
+            vk::BorderColor::eFloatOpaqueWhite};
+        auto& context = state_->app.Vulkan().GetDeviceContext();
+        image.sampler = context.GetDevice().createSamplerUnique(
+            vk::SamplerCreateInfo{}
+                .setMagFilter(filters[static_cast<size_t>(sampler.magnification)])
+                .setMinFilter(filters[static_cast<size_t>(sampler.minification)])
+                .setMipmapMode(vk::SamplerMipmapMode::eNearest)
+                .setAddressModeU(addresses[static_cast<size_t>(sampler.horizontal)])
+                .setAddressModeV(addresses[static_cast<size_t>(sampler.vertical)])
+                .setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+                .setBorderColor(borders[static_cast<size_t>(sampler.border)]));
+        image.descriptors = CreateDescriptors(context);
+        image.descriptors.WriteImage(0, 0, rhi::NativeTexture::View(texture), image.sampler.get());
+        image.binding.set = image.descriptors.Get(0);
+    }
     const u64 id = state_->next_id++;
     state_->images.emplace(id, std::move(image));
     return {id};
@@ -337,7 +379,7 @@ size_t KikiRenderer::GetDrawCallCount() const noexcept
     return state_->batches.size();
 }
 
-void KikiRenderer::Upload(vk::CommandBuffer command_buffer, const kiki::DrawList& commands)
+void KikiRenderer::Upload(const kiki::DrawList& commands)
 {
     State& s = *state_;
     const size_t slot = s.app.GetFrameInFlightIndex();
@@ -350,14 +392,21 @@ void KikiRenderer::Upload(vk::CommandBuffer command_buffer, const kiki::DrawList
     s.full_scissor = Clip{{}, s.extent}.Scissor();
     for (const auto& command : commands) s.Build(command);
     if (s.quads.empty()) return;
-    for (auto& [size, atlas] : s.atlases) atlas.glyphs.RecordPendingUploads(command_buffer, slot);
+    if (s.gl_quads)
+    {
+        for (auto& [size, atlas] : s.atlases) atlas.gl_atlas->Upload();
+        s.gl_quads->Upload(s.quads, s.extent);
+        return;
+    }
+    const auto command_buffer = s.app.Vulkan().GetCurrentCommandBuffer();
+    for (auto& [size, atlas] : s.atlases) atlas.vk_atlas->RecordPendingUploads(command_buffer, slot);
     auto bytes = std::as_bytes(std::span{s.quads});
     auto& buffer = s.buffers[slot];
     if (buffer.GetSize() < bytes.size())
     {
         const auto capacity = std::max<vk::DeviceSize>(buffer.GetSize() * 2, bytes.size());
         buffer = GpuBuffer{
-            s.app.GetDeviceContext(),
+            s.app.Vulkan().GetDeviceContext(),
             vk::BufferUsageFlagBits::eVertexBuffer,
             capacity,
             GpuBufferHostAccess::SequentialWrite};
@@ -369,7 +418,12 @@ void KikiRenderer::Render()
 {
     const State& s = *state_;
     if (s.batches.empty()) return;
-    const auto command = s.app.GetCurrentCommandBuffer();
+    if (s.gl_quads)
+    {
+        s.gl_quads->Render(s.batches, s.extent);
+        return;
+    }
+    const auto command = s.app.Vulkan().GetCurrentCommandBuffer();
     const auto layout = s.layout.GetHandle();
     const std::array buffers{s.buffers[s.last_slot].GetHandle()};
     const std::array<vk::DeviceSize, 1> offsets{};
@@ -382,9 +436,9 @@ void KikiRenderer::Render()
     vk::DescriptorSet active{};
     for (const auto& batch : s.batches)
     {
-        if (active != batch.descriptor)
+        if (active != batch.descriptor.set)
         {
-            active = batch.descriptor;
+            active = batch.descriptor.set;
             const std::array descriptors{active};
             command.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, 0, descriptors, {});
         }

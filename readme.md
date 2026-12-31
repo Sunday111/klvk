@@ -1,16 +1,17 @@
 # klvk
 
-klvk is a C++23 Vulkan rendering library for compact interactive applications, visualizations, and experiments. It
+klvk is a C++23 Vulkan and OpenGL rendering library for compact interactive applications, visualizations, and experiments. It
 provides an application loop, window and input events, dynamic rendering, resource ownership, shader compilation and
-reflection, Kiki UI, cameras, text, and focused 2D renderers without hiding Vulkan command recording.
+reflection, Kiki UI, cameras, text, and focused 2D renderers with native access through explicit extensions.
 
 ## Highlights
 
-- **A useful application layer.** `Application` owns the window or offscreen target, Vulkan device, frame resources,
+- **A useful application layer.** `Application` owns the window or offscreen target, graphics device, frame resources,
   dynamic-rendering pass, Kiki context, event manager, and engine-thread timer manager.
-- **Vulkan with less ceremony.** Move-only buffers, textures, pipeline layouts, descriptor sets, render targets, and a
+- **Portable rendering.** Use [typed pipelines and resources](documentation/rendering.md) with Vulkan 1.3 or desktop OpenGL 4.5 Core. Check available features with `--klvk graphics --json`.
+- **Vulkan extensions.** Move-only buffers, textures, pipeline layouts, descriptor sets, render targets, and a
   fluent graphics-pipeline builder remove repetitive ownership and setup code while retaining Vulkan-Hpp types.
-- **Reflected Slang shaders.** Shader stages compile to SPIR-V on demand, cache in memory and on disk, and expose their
+- **Reflected Slang shaders.** Shader stages compile to SPIR-V or GLSL on demand, cache in memory and on disk, and expose their
   reflected interfaces for descriptor, push-constant, and stage validation.
 - **Recording and replay.** Use `--klvk record` for measured or fixed-step sessions, `--klvk replay` for playback
   and video export, and `--klvk run` for scripted input, offscreen captures, and framebuffer checkpoints.

@@ -1,4 +1,4 @@
-// Port of just_color_3d.vert. The transform arrives as four push-constant
+// Port of just_color_3d.vert. The transform arrives as four per-draw
 // columns; transform * vec4(position, 1) is written as their combination so it
 // is identical regardless of matrix layout.
 
@@ -11,7 +11,11 @@ struct PushConstants
     float4 color;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 struct VertexInput
 {

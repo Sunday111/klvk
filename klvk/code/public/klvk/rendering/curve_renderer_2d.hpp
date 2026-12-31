@@ -1,15 +1,12 @@
 #pragma once
 
-#include <array>
 #include <span>
 #include <vector>
 
 #include "edt/math/matrix.hpp"
-#include "klvk/application.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/pipeline_layout.hpp"
-#include "klvk/vulkan/vulkan.hpp"
+#include "klvk/rhi/graphics.hpp"
+#include "klvk/rhi/vertex_stream.hpp"
 
 namespace klvk
 {
@@ -25,7 +22,7 @@ public:
         Vec4f color{};
     };
 
-    // How overlapping coverage combines. Both antialias.
+    // How overlapping coverage combines.
     enum class CompositeMode : u8
     {
         // Overlapping coverage unions (max): a few self-intersecting strokes read
@@ -37,15 +34,13 @@ public:
         Accumulate,
     };
 
-    explicit CurveRenderer2d(Application& app);
-    CurveRenderer2d(Application& app, vk::Format color_format, CompositeMode composite = CompositeMode::Union);
+    explicit CurveRenderer2d(
+        rhi::Graphics& gpu,
+        CompositeMode composite = CompositeMode::Union,
+        rhi::Target target = rhi::Target::Display);
     CurveRenderer2d(const CurveRenderer2d&) = delete;
     CurveRenderer2d(CurveRenderer2d&&) = delete;
-    ~CurveRenderer2d();
 
-    // Uploads compact control points and records a GPU-tessellated draw. Call at
-    // most once per renderer per frame: another call overwrites this frame's
-    // persistently mapped vertex and index buffers before submission.
     void Draw(
         std::span<const ControlPoint> points,
         Vec2f viewport_size,
@@ -53,21 +48,34 @@ public:
         float thickness,
         float segment_pixel_length);
 
-private:
-    [[nodiscard]] static vk::UniquePipeline CreatePipeline(
-        Application& app,
-        const PipelineLayout& pipeline_layout,
-        vk::Format color_format,
-        CompositeMode composite);
-    void EnsureBuffers(size_t frame_index, size_t vertex_bytes, size_t index_bytes);
+    void DrawBatch(
+        std::span<const std::vector<ControlPoint>> curves,
+        Vec2f viewport_size,
+        const Mat3f& world_to_view,
+        float thickness,
+        float segment_pixel_length);
 
-    Application* app_ = nullptr;
-    CompositeMode composite_ = CompositeMode::Union;
-    PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
-    std::array<GpuBuffer, Application::kFramesInFlight> vertex_buffers_{};
-    std::array<GpuBuffer, Application::kFramesInFlight> index_buffers_{};
-    std::vector<u32> indices_;
+private:
+    struct Segment
+    {
+        Vec2f start;
+        Vec2f end;
+        Vec4f start_color;
+        Vec4f end_color;
+    };
+
+    void Begin(Vec2f viewport_size, float thickness, float segment_pixel_length);
+    void Append(std::span<const ControlPoint> points, const Mat3f& world_to_view);
+    void Submit();
+
+    CompositeMode composite_;
+    rhi::Graphics& gpu_;
+    rhi::Pipeline pipeline_;
+    rhi::VertexStream stream_{gpu_};
+    std::vector<Segment> segments_;
+    Vec2f viewport_size_{};
+    float thickness_{};
+    float segment_pixel_length_{};
 };
 
 }  // namespace klvk

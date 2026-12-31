@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "presentation": "offscreen",
+  "size": [400, 600],
+  "clock": {"mode": "fixed", "step_ns": 16666667},
+  "input": [
+    {"frame": 6, "type": "key", "key": "a", "action": "press"},
+    {"frame": 8, "type": "key", "key": "a", "action": "release"},
+    {"frame": 10, "type": "key", "key": "e", "action": "press"},
+    {"frame": 12, "type": "key", "key": "e", "action": "release"},
+    {"frame": 14, "type": "key", "key": "s", "action": "press"},
+    {"frame": 29, "type": "key", "key": "s", "action": "release"}
+  ],
+  "captures": [
+    {"frame": 5, "path": "initial.ppm", "include_ui": false},
+    {"frame": 30, "path": "moved.ppm", "include_ui": false}
+  ],
+  "exit": {"after_last_capture": true}
+}

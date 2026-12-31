@@ -12,8 +12,6 @@
 #include "klvk/integral_aliases.hpp"
 #include "klvk/rendering/instanced_sprite_renderer_2d.hpp"
 #include "klvk/timing/timer_manager.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/texture.hpp"
 #include "klvk/window.hpp"
 #include "prefabs.hpp"
 
@@ -236,9 +234,7 @@ class TetrisApp : public klvk::Application
         GetWindow().SetSize(500, 1000);
         GetWindow().SetTitle("Tetris Example");
         SetTargetFramerate(60.f);
-        constexpr std::array<u8, 1> white{255};
-        texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {1, 1}, white);
-        renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *texture_);
+        renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_);
         state_ = SpawnBlockState{};
         const klvk::TimerDuration interval = klvk::TimerDurationFromSeconds(static_cast<double>(kGameStepSeconds));
         game_step_timer_ = GetTimerManager().ScheduleEveryAt(
@@ -482,13 +478,12 @@ public:
         {
             [[maybe_unused]] const bool cancelled = GetTimerManager().Cancel(game_step_timer_);
         }
-        if (renderer_) GetDeviceContext().WaitIdle();
     }
 
 private:
     BlockId current_block_;
     TetrisGrid grid_;
-    std::unique_ptr<klvk::Texture> texture_;
+    klvk::rhi::Graphics gpu_{*this};
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> renderer_;
     std::mt19937 random_{0};
     std::uniform_int_distribution<size_t> prefab_distribution_{0, Prefabs.size() - 1};

@@ -37,9 +37,14 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/events/event_manager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/filesystem/filesystem.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/json/json_reader.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/gl_quads.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/quads.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/style.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/mesh/procedural_mesh_generator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/context.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/context.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/opengl/shader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/file_dialog_desktop_helper.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/glfw/glfw_state.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/glfw/glfw_state.hpp
@@ -49,6 +54,13 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/os/os.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/curve_renderer_2d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering/instanced_sprite_renderer_2d.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/compute.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/graphics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/graphics_state.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/native.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/pipeline.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/render_target.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rhi/resources.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_coordinator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/shader/shader_cache_coordinator.hpp
@@ -78,6 +90,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/depth_stencil_format.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/descriptor_sets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/device_context.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/glfw_surface.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/gpu_buffer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/graphics_pipeline_builder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/offscreen_render_target.cpp
@@ -110,6 +123,8 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/kiki/style.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/macro/ensure_enum_size.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/mesh/procedural_mesh_generator.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/opengl/loader.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/opengl/shader.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/platform/file_dialog.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/platform/os/os.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ranges/vector_indices_2d.hpp
@@ -117,6 +132,12 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/reflection/register_types.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/curve_renderer_2d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/instanced_sprite_renderer_2d.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/compute.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/graphics.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/swapchain_present_mode.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/topology.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/vertex_stream.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/vulkan.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/run_config.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/shader/define_handle.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/shader/shader.hpp
@@ -128,6 +149,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/template/tagged_id_hash.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/text/font_face.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/text/glyph_atlas.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/text/glyph_cache.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/texture/procedural_texture_generator.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/timing/timer_manager.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/registered_ui_texture.hpp
@@ -145,7 +167,6 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/pipeline_layout.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/render_target.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/swapchain.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/swapchain_present_mode.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/texture.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/vulkan.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/vulkan_common.hpp
@@ -155,6 +176,7 @@ set_generic_compiler_options(klvk PRIVATE)
 target_link_libraries(klvk PUBLIC ass
                                   clip
                                   klvk_image
+                                  klvk_rhi
                                   edt
                                   fmt
                                   refl

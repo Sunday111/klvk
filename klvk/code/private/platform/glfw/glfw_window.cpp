@@ -1,6 +1,4 @@
-#include "klvk/vulkan/vulkan_common.hpp"
-
-// Vulkan types must be visible before GLFW declares glfwCreateWindowSurface.
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <fmt/format.h>
 
@@ -150,6 +148,11 @@ std::unique_ptr<Window> Window::CreateOffscreen(Application& app, u32 width, u32
 Window::~Window()
 {
     Destroy();
+}
+
+void Window::CancelClose() noexcept
+{
+    if (impl_->window) glfwSetWindowShouldClose(impl_->window, GLFW_FALSE);
 }
 
 bool Window::ShouldClose() const noexcept
@@ -424,28 +427,9 @@ bool Window::IsHovered() const noexcept
     return impl_->window && glfwGetWindowAttrib(impl_->window, GLFW_HOVERED);
 }
 
-void* Window::GetPlatformHandle() const noexcept
+GLFWwindow* GlfwState::Handle(const Window& window) noexcept
 {
-    return impl_->window;
-}
-
-std::vector<const char*> Window::GetRequiredVulkanInstanceExtensions() const
-{
-    ErrorHandling::Ensure(impl_->window != nullptr, "Offscreen windows do not require Vulkan surface extensions");
-    u32 extension_count = 0;
-    const char** extensions = glfwGetRequiredInstanceExtensions(&extension_count);
-    ErrorHandling::Ensure(extensions != nullptr, "GLFW cannot provide Vulkan instance extensions");
-    return {extensions, extensions + extension_count};
-}
-
-vk::UniqueSurfaceKHR Window::CreateVulkanSurface(vk::Instance instance) const
-{
-    ErrorHandling::Ensure(impl_->window != nullptr, "Cannot create a Vulkan surface for an offscreen window");
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
-    VulkanCheck(
-        static_cast<vk::Result>(
-            glfwCreateWindowSurface(static_cast<VkInstance>(instance), impl_->window, nullptr, &surface)));
-    return vk::UniqueSurfaceKHR{vk::SurfaceKHR{surface}, {instance}};
+    return window.impl_->window;
 }
 
 }  // namespace klvk

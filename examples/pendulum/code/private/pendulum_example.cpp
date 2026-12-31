@@ -7,8 +7,6 @@
 #include "klvk/integral_aliases.hpp"
 #include "klvk/rendering/curve_renderer_2d.hpp"
 #include "klvk/rendering/instanced_sprite_renderer_2d.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/texture.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -105,8 +103,7 @@ class PendulumApp : public klvk::Application
         GetWindow().SetSize(2000, 2000);
         GetWindow().SetTitle("Pendulum App");
 
-        constexpr std::array<u8, 1> white{255};
-        white_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {1, 1}, white);
+        line_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_);
         std::array<u8, kCircleTextureSize * kCircleTextureSize> circle{};
         for (u32 y = 0; y != kCircleTextureSize; ++y)
         {
@@ -119,10 +116,11 @@ class PendulumApp : public klvk::Application
                     static_cast<u8>(std::clamp((1.02f - point.Length()) * 2550.f, 0.f, 255.f));
             }
         }
-        circle_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {kCircleTextureSize, kCircleTextureSize}, circle);
-        line_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *white_texture_);
-        circle_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *circle_texture_);
-        trail_renderer_ = std::make_unique<klvk::CurveRenderer2d>(*this);
+        circle_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(
+            gpu_,
+            edt::Vec2<u32>{kCircleTextureSize, kCircleTextureSize},
+            circle);
+        trail_renderer_ = std::make_unique<klvk::CurveRenderer2d>(gpu_);
 
         DoublePendulum& pendulum = pendulums_.emplace_back();
         pendulum.state[0] = std::numbers::pi_v<double>;
@@ -203,20 +201,13 @@ class PendulumApp : public klvk::Application
         }
     }
 
-public:
-    ~PendulumApp() override
-    {
-        if (trail_renderer_) GetDeviceContext().WaitIdle();
-    }
-
 private:
     static constexpr u32 kCircleTextureSize = 128;
     static constexpr float kTrailThickness = 5.f;
     static constexpr float kTrailSegmentPixelLength = 8.f;
     klvk::Camera2d camera_{};
     klvk::RenderTransforms2d transforms_{};
-    std::unique_ptr<klvk::Texture> white_texture_;
-    std::unique_ptr<klvk::Texture> circle_texture_;
+    klvk::rhi::Graphics gpu_{*this};
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> line_renderer_;
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> circle_renderer_;
     std::unique_ptr<klvk::CurveRenderer2d> trail_renderer_;
