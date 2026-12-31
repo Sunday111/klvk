@@ -131,6 +131,7 @@ public:
             std::to_string(config_.frequency),
             "--call-graph",
             "fp",
+            "--user-callchains",
             "--control",
             fmt::format("fifo:{},{}", control_path.string(), acknowledge_path.string()),
             "--pid",

@@ -31,6 +31,11 @@ public:
     // destination must be in the same filesystem; source no longer exists on success.
     static void InstallFileAtomically(const std::filesystem::path& source, const std::filesystem::path& destination);
 
+    // Returns false only when the destination is already occupied.
+    [[nodiscard]] static bool TryInstallNewFileAtomically(
+        const std::filesystem::path& source,
+        const std::filesystem::path& destination);
+
     // Note: this one is not recursive
     static std::optional<std::filesystem::path> FindFirstWithExtension(
         std::filesystem::path& directory,

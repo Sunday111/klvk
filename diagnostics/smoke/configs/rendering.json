@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "presentation": "offscreen",
-  "framebuffer_size": [320, 240],
+  "size": [320, 240],
   "clock": {
     "mode": "fixed",
-    "step_seconds": 0.016666666666666666
+    "step_ns": 16666667
   },
   "captures": [
     {

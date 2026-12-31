@@ -18,7 +18,6 @@ extern "C"
 #include <spdlog/spdlog.h>
 
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <condition_variable>
 #include <deque>
@@ -32,11 +31,11 @@ extern "C"
 #include <thread>
 #include <utility>
 
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
+#include "diagnostic_output.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/platform/os/os.hpp"
+#include "klvk/run_config.hpp"
 
 namespace klvk
 {
@@ -110,57 +109,53 @@ const AVCodec* FindAv1Encoder()
     return nullptr;
 }
 
-std::string_view EncodingName(DiagnosticVideoEncoding encoding)
+std::string_view EncodingName(VideoEncoding encoding)
 {
     switch (encoding)
     {
-    case DiagnosticVideoEncoding::Av1:
+    case VideoEncoding::Av1:
         return "AV1";
-    case DiagnosticVideoEncoding::H264:
+    case VideoEncoding::H264:
         return "H.264";
-    case DiagnosticVideoEncoding::Mpeg4:
+    case VideoEncoding::Mpeg4:
         return "MPEG-4";
     }
     return "unknown";
 }
 
-std::string_view GpuEncoderName(DiagnosticVideoEncoding encoding)
+std::string_view GpuEncoderName(VideoEncoding encoding)
 {
     switch (encoding)
     {
-    case DiagnosticVideoEncoding::Av1:
+    case VideoEncoding::Av1:
         return "av1_nvenc";
-    case DiagnosticVideoEncoding::H264:
+    case VideoEncoding::H264:
         return "h264_nvenc";
-    case DiagnosticVideoEncoding::Mpeg4:
+    case VideoEncoding::Mpeg4:
         return {};
     }
     return {};
 }
 
-const AVCodec* FindEncoder(DiagnosticVideoEncoding encoding, DiagnosticVideoEncodingDevice encoding_device)
+const AVCodec* FindEncoder(VideoEncoding encoding, VideoEncodingDevice encoding_device)
 {
-    if (encoding_device == DiagnosticVideoEncodingDevice::Gpu)
+    if (encoding_device == VideoEncodingDevice::Gpu)
     {
         return avcodec_find_encoder_by_name(GpuEncoderName(encoding).data());
     }
     switch (encoding)
     {
-    case DiagnosticVideoEncoding::Av1:
+    case VideoEncoding::Av1:
         return FindAv1Encoder();
-    case DiagnosticVideoEncoding::H264:
+    case VideoEncoding::H264:
         return avcodec_find_encoder_by_name("libx264");
-    case DiagnosticVideoEncoding::Mpeg4:
+    case VideoEncoding::Mpeg4:
         return avcodec_find_encoder(AV_CODEC_ID_MPEG4);
     }
     return nullptr;
 }
 
-void ConfigureCompression(
-    DiagnosticVideoEncoding encoding,
-    u8 compression_level,
-    const AVCodec& codec,
-    AVCodecContext& context)
+void ConfigureCompression(VideoEncoding encoding, u8 compression_level, const AVCodec& codec, AVCodecContext& context)
 {
     const std::string_view name = codec.name;
     if (name == "av1_nvenc" || name == "h264_nvenc")
@@ -173,7 +168,7 @@ void ConfigureCompression(
             av_opt_set_int(context.priv_data, "qp", static_cast<i64>(compression_level * quantizer_step), 0),
             "NVENC compression selection");
     }
-    else if (encoding == DiagnosticVideoEncoding::Av1 && name == "libaom-av1")
+    else if (encoding == VideoEncoding::Av1 && name == "libaom-av1")
     {
         constexpr u8 crf_step = 6;
         EnsureAv(av_opt_set_int(context.priv_data, "cpu-used", 8, 0), "libaom AV1 speed selection");
@@ -182,7 +177,7 @@ void ConfigureCompression(
             av_opt_set_int(context.priv_data, "crf", static_cast<i64>(compression_level * crf_step), 0),
             "libaom AV1 compression selection");
     }
-    else if (encoding == DiagnosticVideoEncoding::Av1 && name == "librav1e")
+    else if (encoding == VideoEncoding::Av1 && name == "librav1e")
     {
         constexpr u8 quantizer_step = 20;
         EnsureAv(av_opt_set_int(context.priv_data, "speed", 10, 0), "rav1e speed selection");
@@ -190,7 +185,7 @@ void ConfigureCompression(
             av_opt_set_int(context.priv_data, "qp", static_cast<i64>(compression_level * quantizer_step), 0),
             "rav1e AV1 compression selection");
     }
-    else if (encoding == DiagnosticVideoEncoding::H264 && name == "libx264")
+    else if (encoding == VideoEncoding::H264 && name == "libx264")
     {
         constexpr u8 crf_step = 5;
         EnsureAv(av_opt_set(context.priv_data, "preset", "veryfast", 0), "libx264 speed selection");
@@ -198,7 +193,7 @@ void ConfigureCompression(
             av_opt_set_int(context.priv_data, "crf", static_cast<i64>(compression_level * crf_step), 0),
             "libx264 compression selection");
     }
-    else if (encoding == DiagnosticVideoEncoding::Mpeg4)
+    else if (encoding == VideoEncoding::Mpeg4)
     {
         constexpr int quantizer_step = 3;
         const int quantizer = 1 + static_cast<int>(compression_level) * quantizer_step;
@@ -239,27 +234,20 @@ public:
         if (ffmpeg_logger_ != nullptr) ffmpeg_logger_->set_level(previous_ffmpeg_logger_level_);
     }
 
-    void Initialize(
-        std::filesystem::path path,
-        u32 width,
-        u32 height,
-        u64 frame_duration_ns,
-        DiagnosticVideoEncoding encoding,
-        DiagnosticVideoEncodingDevice encoding_device,
-        u8 compression_level,
-        bool log_ffmpeg)
+    void Initialize(const VideoConfig& video, edt::Vec2<u32> size, u64 frame_duration_ns)
     {
+        const auto encoding = video.encoding;
+        const auto encoding_device = video.encoding_device;
+        const auto width = size.x();
+        const auto height = size.y();
         ffmpeg_logger_ = GetFfmpegLogger();
         previous_ffmpeg_logger_level_ = ffmpeg_logger_->level();
-        ffmpeg_logger_->set_level(log_ffmpeg ? spdlog::level::info : spdlog::level::off);
+        ffmpeg_logger_->set_level(video.log_ffmpeg ? spdlog::level::info : spdlog::level::off);
         av_log_set_callback(FfmpegLogCallback);
         ffmpeg_callback_installed_ = true;
-        output_path_ = std::move(path);
-        if (output_path_.has_parent_path()) std::filesystem::create_directories(output_path_.parent_path());
-        temporary_path_ = output_path_;
-        static std::atomic<u64> temporary_sequence = 0;
-        temporary_path_ +=
-            fmt::format(".tmp.{}.{}", os::GetProcessId(), temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+        output_ = video;
+        if (output_.path.has_parent_path()) std::filesystem::create_directories(output_.path.parent_path());
+        temporary_path_ = diagnostic_output::TemporaryPath(output_.path);
 
         EnsureAv(
             avformat_alloc_output_context2(&format_context_, nullptr, "mp4", temporary_path_.string().c_str()),
@@ -268,7 +256,7 @@ public:
 
         const AVCodec* codec = FindEncoder(encoding, encoding_device);
         const std::string_view encoding_name = EncodingName(encoding);
-        if (encoding_device == DiagnosticVideoEncodingDevice::Gpu)
+        if (encoding_device == VideoEncodingDevice::Gpu)
         {
             const std::string_view encoder_name = GpuEncoderName(encoding);
             ErrorHandling::Ensure(
@@ -296,26 +284,28 @@ public:
         codec_context_->height = static_cast<int>(height);
         codec_context_->pix_fmt = AV_PIX_FMT_YUV420P;
         codec_context_->bit_rate = 0;
-        // The frame duration is already an exact rational number of seconds:
-        // frame_duration_ns / 1e9. Handing FFmpeg that fraction keeps the stream
-        // timebase identical to the clock the frames were rendered on, instead of
-        // approximating a double. Reducing it keeps the common exact rates
-        // (0.02 s becomes 1/50) on a small, conventional timescale; a rate such as
-        // 1/60 s does not reduce and legitimately keeps the nanosecond timescale.
         ErrorHandling::Ensure(
             frame_duration_ns != 0 && frame_duration_ns <= static_cast<u64>(std::numeric_limits<int>::max()),
-            "Diagnostic video frame duration is outside FFmpeg's representable timebase range");
-        int timebase_numerator = 0;
-        int timebase_denominator = 0;
-        ErrorHandling::Ensure(
+            "Video frame duration is outside FFmpeg's representable timebase range");
+        av_reduce(
+            &frame_time_base_.num,
+            &frame_time_base_.den,
+            static_cast<i64>(frame_duration_ns),
+            1'000'000'000,
+            std::numeric_limits<int>::max());
+        codec_context_->time_base = frame_time_base_;
+        if (encoding == VideoEncoding::Mpeg4)
+        {
+            // MPEG-4 Part 2 limits its clock to 16 bits. Packets still carry frame indices,
+            // so the MP4 stream can retain the simulation's exact nanosecond timestamps.
             av_reduce(
-                &timebase_numerator,
-                &timebase_denominator,
-                static_cast<i64>(frame_duration_ns),
-                1'000'000'000,
-                std::numeric_limits<int>::max()) != 0,
-            "Diagnostic video frame duration could not be represented exactly as a timebase");
-        codec_context_->time_base = av_make_q(timebase_numerator, timebase_denominator);
+                &codec_context_->time_base.num,
+                &codec_context_->time_base.den,
+                frame_time_base_.num,
+                frame_time_base_.den,
+                65535);
+            ErrorHandling::Ensure(codec_context_->time_base.num > 0, "Frame rate exceeds MPEG-4 clock range");
+        }
         codec_context_->framerate = av_inv_q(codec_context_->time_base);
         codec_context_->gop_size = 12;
         codec_context_->max_b_frames = 0;
@@ -324,9 +314,9 @@ public:
             codec_context_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         }
 
-        ConfigureCompression(encoding, compression_level, *codec, *codec_context_);
+        ConfigureCompression(encoding, video.compression_level, *codec, *codec_context_);
         const int open_result = avcodec_open2(codec_context_, codec, nullptr);
-        if (encoding_device == DiagnosticVideoEncodingDevice::Gpu)
+        if (encoding_device == VideoEncodingDevice::Gpu)
         {
             const std::string_view encoder_name = GpuEncoderName(encoding);
             ErrorHandling::Ensure(
@@ -339,7 +329,7 @@ public:
         }
         EnsureAv(open_result, "encoder initialization");
         EnsureAv(avcodec_parameters_from_context(stream_->codecpar, codec_context_), "stream parameter initialization");
-        stream_->time_base = codec_context_->time_base;
+        stream_->time_base = frame_time_base_;
 
         frame_ = av_frame_alloc();
         ErrorHandling::Ensure(frame_ != nullptr, "FFmpeg failed to allocate a diagnostic video frame");
@@ -506,7 +496,10 @@ private:
         DrainPackets(true);
         EnsureAv(av_write_trailer(format_context_), "container trailer writing");
         EnsureAv(avio_closep(&format_context_->pb), "output closing");
-        Filesystem::InstallFileAtomically(temporary_path_, output_path_);
+        if (output_.generated_path)
+            diagnostic_output::kVideo.Install(temporary_path_, output_.path);
+        else
+            Filesystem::InstallFileAtomically(temporary_path_, output_.path);
         installed_ = true;
         encoding_finished_ = true;
         fmt::println(
@@ -514,7 +507,7 @@ private:
             frame_count_,
             codec_context_->width,
             codec_context_->height,
-            output_path_.string());
+            output_.path.string());
     }
 
     void RethrowWorkerError() const
@@ -538,10 +531,10 @@ private:
                 return;
             }
             EnsureAv(result, "encoded packet retrieval");
-            av_packet_rescale_ts(packet_, codec_context_->time_base, stream_->time_base);
+            av_packet_rescale_ts(packet_, frame_time_base_, stream_->time_base);
             if (packet_->duration <= 0)
             {
-                packet_->duration = av_rescale_q(1, codec_context_->time_base, stream_->time_base);
+                packet_->duration = av_rescale_q(1, frame_time_base_, stream_->time_base);
             }
             packet_->stream_index = stream_->index;
             EnsureAv(av_interleaved_write_frame(format_context_, packet_), "encoded packet writing");
@@ -549,10 +542,11 @@ private:
         }
     }
 
-    std::filesystem::path output_path_;
+    VideoConfig output_;
     std::filesystem::path temporary_path_;
     AVFormatContext* format_context_ = nullptr;
     AVCodecContext* codec_context_ = nullptr;
+    AVRational frame_time_base_{};
     AVStream* stream_ = nullptr;
     AVFrame* frame_ = nullptr;
     AVPacket* packet_ = nullptr;
@@ -575,26 +569,10 @@ private:
     bool ffmpeg_callback_installed_ = false;
 };
 
-DiagnosticVideoEncoder::DiagnosticVideoEncoder(
-    std::filesystem::path path,
-    u32 width,
-    u32 height,
-    u64 frame_duration_ns,
-    DiagnosticVideoEncoding encoding,
-    DiagnosticVideoEncodingDevice encoding_device,
-    u8 compression_level,
-    bool log_ffmpeg)
+DiagnosticVideoEncoder::DiagnosticVideoEncoder(const VideoConfig& video, edt::Vec2<u32> size, u64 frame_duration_ns)
     : impl_(std::make_unique<Impl>())
 {
-    impl_->Initialize(
-        std::move(path),
-        width,
-        height,
-        frame_duration_ns,
-        encoding,
-        encoding_device,
-        compression_level,
-        log_ffmpeg);
+    impl_->Initialize(video, size, frame_duration_ns);
 }
 
 DiagnosticVideoEncoder::~DiagnosticVideoEncoder() = default;

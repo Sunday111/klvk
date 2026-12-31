@@ -1,15 +1,15 @@
 {
-  "version": 1,
+  "version": 2,
   "presentation": "offscreen",
-  "framebuffer_size": [2244, 6864],
+  "size": [2244, 6864],
   "clock": {
     "mode": "fixed",
     "step_ns": 33333333
   },
   "video": {
     "path": "captures/fractal_2244x6864.mp4",
-    "encoding": "h264",
-    "compression_level": 0,
+    "codec": "h264",
+    "compression": 0,
     "include_ui": false,
     "log_ffmpeg": false
   },

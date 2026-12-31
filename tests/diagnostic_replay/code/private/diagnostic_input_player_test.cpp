@@ -74,7 +74,7 @@ public:
             });
         auto camera_subscription = application.GetEventManager().AddEventListener(*camera_listener);
 
-        player.Apply(DiagnosticMouseMoveInput{.position = {12.5f, 34.25f}});
+        player.Apply(MouseMoveInput{.position = {12.5f, 34.25f}});
         BeginImGuiFrame();
         tests::Ensure(window->GetCursorPos() == Vec2f{12.5f, 34.25f}, "replayed cursor position was not stored");
         tests::Ensure(
@@ -84,7 +84,7 @@ public:
         tests::Ensure(Near(io.MousePos.x, 12.f) && Near(io.MousePos.y, 34.f), "replayed cursor did not reach ImGui");
         ImGui::EndFrame();
 
-        player.Apply(DiagnosticMouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
+        player.Apply(MouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
         BeginImGuiFrame();
         tests::Ensure(window->IsMouseButtonPressed(MouseButton::Right), "replayed mouse press was not stored");
         tests::Ensure(window->IsInInputMode(), "replayed right mouse press did not enter input mode");
@@ -94,18 +94,18 @@ public:
             "replayed mouse press did not emit the expected event");
         tests::Ensure(ImGui::IsMouseDown(ImGuiMouseButton_Right), "replayed mouse press did not reach ImGui");
         ImGui::EndFrame();
-        player.Apply(DiagnosticMouseMoveInput{.position = {22.5f, 54.25f}});
+        player.Apply(MouseMoveInput{.position = {22.5f, 54.25f}});
         tests::Ensure(
             Near(camera.GetRotation().yaw, 0.1f) && Near(camera.GetRotation().pitch, 0.2f),
             "offscreen replay did not rotate the camera");
-        player.Apply(DiagnosticMouseButtonInput{.button = MouseButton::Right, .action = InputAction::Release});
+        player.Apply(MouseButtonInput{.button = MouseButton::Right, .action = InputAction::Release});
         BeginImGuiFrame();
         tests::Ensure(!window->IsMouseButtonPressed(MouseButton::Right), "replayed mouse release was not stored");
         tests::Ensure(!window->IsInInputMode(), "replayed right mouse release did not leave input mode");
         tests::Ensure(!ImGui::IsMouseDown(ImGuiMouseButton_Right), "replayed mouse release did not reach ImGui");
         ImGui::EndFrame();
 
-        player.Apply(DiagnosticMouseScrollInput{.offset = {-1.5f, 2.f}});
+        player.Apply(MouseScrollInput{.offset = {-1.5f, 2.f}});
         BeginImGuiFrame();
         tests::Ensure(
             mouse_scroll.has_value() && mouse_scroll->value == Vec2f{-1.5f, 2.f},
@@ -115,7 +115,7 @@ public:
             "replayed mouse scroll did not reach ImGui");
         ImGui::EndFrame();
 
-        player.Apply(DiagnosticKeyInput{.key = Key::W, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::W, .action = InputAction::Press});
         BeginImGuiFrame();
         tests::Ensure(window->IsKeyPressed(Key::W), "replayed key press was not stored");
         tests::Ensure(
@@ -123,30 +123,30 @@ public:
             "replayed key press did not emit the expected event");
         tests::Ensure(ImGui::IsKeyDown(ImGuiKey_W), "replayed key press did not reach ImGui");
         ImGui::EndFrame();
-        player.Apply(DiagnosticKeyInput{.key = Key::W, .action = InputAction::Release});
+        player.Apply(KeyInput{.key = Key::W, .action = InputAction::Release});
         BeginImGuiFrame();
         tests::Ensure(!window->IsKeyPressed(Key::W), "replayed key release was not stored");
         tests::Ensure(!ImGui::IsKeyDown(ImGuiKey_W), "replayed key release did not reach ImGui");
         ImGui::EndFrame();
 
-        player.Apply(DiagnosticKeyInput{.key = Key::LeftCtrl, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::LeftCtrl, .action = InputAction::Press});
         BeginImGuiFrame();
         tests::Ensure(window->IsKeyPressed(Key::LeftCtrl), "replayed left modifier press was not stored");
         tests::Ensure(io.KeyCtrl, "replayed left modifier press did not reach ImGui");
         ImGui::EndFrame();
-        player.Apply(DiagnosticKeyInput{.key = Key::RightCtrl, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::RightCtrl, .action = InputAction::Press});
         BeginImGuiFrame();
         tests::Ensure(window->IsKeyPressed(Key::RightCtrl), "replayed right modifier press was not stored");
         tests::Ensure(io.KeyCtrl, "replayed right modifier press did not reach ImGui");
         ImGui::EndFrame();
-        player.Apply(DiagnosticKeyInput{.key = Key::LeftCtrl, .action = InputAction::Release});
+        player.Apply(KeyInput{.key = Key::LeftCtrl, .action = InputAction::Release});
         BeginImGuiFrame();
         tests::Ensure(
             !window->IsKeyPressed(Key::LeftCtrl) && window->IsKeyPressed(Key::RightCtrl),
             "releasing one replayed modifier cleared both sides");
         tests::Ensure(io.KeyCtrl, "releasing one replayed modifier cleared ImGui's aggregate modifier");
         ImGui::EndFrame();
-        player.Apply(DiagnosticKeyInput{.key = Key::RightCtrl, .action = InputAction::Release});
+        player.Apply(KeyInput{.key = Key::RightCtrl, .action = InputAction::Release});
         BeginImGuiFrame();
         tests::Ensure(!window->IsKeyPressed(Key::RightCtrl), "replayed right modifier release was not stored");
         tests::Ensure(!io.KeyCtrl, "replayed final modifier release did not reach ImGui");
@@ -155,9 +155,9 @@ public:
         ImGui::EndFrame();
         window->SetPlatformInputEnabled(false);
         window->SetFixedFramebufferSize({320, 240});
-        player.Apply(DiagnosticKeyInput{.key = Key::W, .action = InputAction::Press});
-        player.Apply(DiagnosticKeyInput{.key = Key::LeftCtrl, .action = InputAction::Press});
-        player.Apply(DiagnosticMouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::W, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::LeftCtrl, .action = InputAction::Press});
+        player.Apply(MouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
         BeginImGuiFrame();
         ImGui::EndFrame();
         const auto rotation_before_finish = camera.GetRotation();
@@ -192,7 +192,7 @@ public:
             tests::Ensure(recorder.GetRecordedEventCount() == kCodepoints.size(), "typing was not recorded");
             recorder.Write({320, 240}, 16'666'667, nlohmann::json::object(), recording_path.parent_path());
         }
-        const auto recording = LoadDiagnosticRunConfig(recording_path, recording_path.parent_path());
+        const auto recording = LoadRunConfig(recording_path, recording_path.parent_path());
         tests::Ensure(
             recording.initial_cursor_position == window->GetCursorPos(),
             "text recording lost the initial cursor position");
@@ -201,7 +201,7 @@ public:
         {
             tests::Ensure(recording.input[index].frame == 3, "recorded typing lost its frame");
             tests::Ensure(
-                std::get<DiagnosticTextInput>(recording.input[index].event).codepoint == kCodepoints[index],
+                std::get<TextInput>(recording.input[index].event).codepoint == kCodepoints[index],
                 "recorded typing changed its Unicode codepoint");
         }
 
@@ -217,7 +217,7 @@ public:
         };
         draw_text_input(true);
         draw_text_input(false);
-        for (const DiagnosticInputConfig& input : recording.input) player.Apply(input.event);
+        for (const InputConfig& input : recording.input) player.Apply(input.event);
         draw_text_input(false);
         tests::Ensure(std::string_view(text.data()) == "7é中", "replayed Unicode typing did not edit the widget");
     }
@@ -277,7 +277,7 @@ private:
             recorder.Write({320, 240}, 16'666'667, nlohmann::json::object(), path.parent_path());
         }
         const auto expected_rotation = camera.GetRotation();
-        const auto recording = LoadDiagnosticRunConfig(path, path.parent_path());
+        const auto recording = LoadRunConfig(path, path.parent_path());
         tests::Ensure(
             recording.initial_cursor_position == Vec2f{160.f, 120.f},
             "recording did not preserve the initial cursor position");
@@ -293,7 +293,7 @@ private:
             Near(ImGui::GetIO().MousePos.x, 160.f) && Near(ImGui::GetIO().MousePos.y, 120.f),
             "replay did not seed the ImGui cursor");
         ImGui::EndFrame();
-        for (const DiagnosticInputConfig& input : recording.input) player.Apply(input.event);
+        for (const InputConfig& input : recording.input) player.Apply(input.event);
         tests::Ensure(
             Near(camera.GetRotation().yaw, expected_rotation.yaw) &&
                 Near(camera.GetRotation().pitch, expected_rotation.pitch),
@@ -306,14 +306,14 @@ private:
         {
             DiagnosticInputRecorder recorder(path, application.GetEventManager(), initial_position);
             recorder.BeginFrame(1);
-            source.Apply(DiagnosticMouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
+            source.Apply(MouseButtonInput{.button = MouseButton::Right, .action = InputAction::Press});
             recorder.BeginFrame(5);
-            source.Apply(DiagnosticMouseMoveInput{.position = {180.f, 140.f}});
-            source.Apply(DiagnosticMouseMoveInput{.position = {190.f, 150.f}});
+            source.Apply(MouseMoveInput{.position = {180.f, 140.f}});
+            source.Apply(MouseMoveInput{.position = {190.f, 150.f}});
             recorder.Write({320, 240}, 16'666'667, nlohmann::json::object(), path.parent_path());
         }
         const auto source_rotation = camera.GetRotation();
-        const auto rerecorded = LoadDiagnosticRunConfig(path, path.parent_path());
+        const auto rerecorded = LoadRunConfig(path, path.parent_path());
         tests::Ensure(
             rerecorded.initial_cursor_position == initial_position,
             "re-recording a replay lost its known initial cursor position");
@@ -321,7 +321,7 @@ private:
         window->SetPlatformInputEnabled(false);
         camera.SetRotation({.yaw = 0.f, .pitch = 0.f, .roll = 0.f});
         DiagnosticInputPlayer destination(*window, rerecorded.initial_cursor_position);
-        for (const DiagnosticInputConfig& input : rerecorded.input)
+        for (const InputConfig& input : rerecorded.input)
         {
             destination.Apply(input.event);
         }
@@ -349,20 +349,18 @@ private:
         const auto key_callback = glfwSetKeyCallback(handle, nullptr);
         glfwSetKeyCallback(handle, key_callback);
 
-        DiagnosticRunConfig config;
-        config.presentation = DiagnosticPresentation::Visible;
+        RunConfig config;
+        config.presentation = Presentation::Visible;
         config.clock.frame_durations_ns = {20'000'000};
         config.input.push_back(
-            {.frame = 2,
-             .time_ns = std::nullopt,
-             .event = DiagnosticKeyInput{.key = Key::W, .action = InputAction::Press}});
+            {.frame = 2, .time_ns = std::nullopt, .event = KeyInput{.key = Key::W, .action = InputAction::Press}});
         config.dialogs.push_back({.frame = 2, .answer = "unused.txt"});
         config.exit.frame = 3;
         auto runner = std::make_unique<DiagnosticRunner>(config, 2, application.GetEventManager(), window);
         DiagnosticInputPlayer player(window);
-        player.Apply(DiagnosticKeyInput{.key = Key::Escape, .action = InputAction::Press});
+        player.Apply(KeyInput{.key = Key::Escape, .action = InputAction::Press});
         tests::Ensure(!window.ReplayStopRequested(), "recorded Escape cancelled replay");
-        player.Apply(DiagnosticKeyInput{.key = Key::Escape, .action = InputAction::Release});
+        player.Apply(KeyInput{.key = Key::Escape, .action = InputAction::Release});
         BeginImGuiFrame();
         ApplicationImGui::DrawReplayOverlay();
         ImGui::Render();

@@ -67,14 +67,16 @@ struct Application::State
     bool stencil_buffer_enabled_ = false;
     bool offscreen_ = false;
     bool exit_requested_ = false;
+    bool replaying_ = false;
     bool replay_finished_ = false;
     SwapchainPresentMode present_mode_ = SwapchainPresentMode::PreferLowLatency;
     u64 completed_frames_ = 0;
     events::EventManager event_manager_;
     events::EventSubscription quit_subscription_;
-    std::optional<DiagnosticRunConfig> diagnostic_config_;
+    std::optional<RunConfig> run_config_;
     std::unique_ptr<DiagnosticRunner> diagnostic_runner_;
     std::optional<std::filesystem::path> input_record_path_;
+    bool generated_input_record_path_ = false;
     std::optional<std::filesystem::path> write_checkpoints_path_;
     std::unique_ptr<DiagnosticInputRecorder> input_recorder_;
     std::unique_ptr<PerfRecorder> perf_recorder_;
@@ -92,8 +94,8 @@ struct Application::State
     // deadlines its recording did.
     [[nodiscard]] std::optional<u64> GetFixedStepNanoseconds() const
     {
-        if (replay_finished_ || !diagnostic_config_.has_value()) return std::nullopt;
-        return diagnostic_config_->clock.fixed_step_ns;
+        if (replay_finished_ || !run_config_.has_value()) return std::nullopt;
+        return run_config_->clock.fixed_step_ns;
     }
 
     [[nodiscard]] TimerDuration GetElapsedTime() const { return frame_clock_.GetElapsedTime(completed_frames_); }
@@ -102,8 +104,7 @@ struct Application::State
     {
         frame_clock_.Initialize(
             GetFixedStepNanoseconds(),
-            diagnostic_config_ ? std::span<const u64>{diagnostic_config_->clock.frame_durations_ns}
-                               : std::span<const u64>{});
+            run_config_ ? std::span<const u64>{run_config_->clock.frame_durations_ns} : std::span<const u64>{});
     }
 
     void RegisterFrameStartTime()
@@ -114,13 +115,15 @@ struct Application::State
             diagnostic_runner_->RestoreLiveInput();
             diagnostic_runner_.reset();
             frame_clock_.ResumeLiveTime(completed_frames_);
+            replaying_ = false;
             replay_finished_ = true;
         }
-        if (!replay_finished_ && diagnostic_config_ && diagnostic_config_->ResumesLiveAfterReplay() &&
+        if (!replay_finished_ && run_config_ && run_config_->ResumesLiveAfterReplay() &&
             frame_clock_.HasFinishedRecordedFrames())
         {
             diagnostic_runner_->FinishInputReplay();
             frame_clock_.ResumeLiveTime(completed_frames_);
+            replaying_ = false;
             replay_finished_ = true;
         }
         frame_clock_.RegisterFrameStart();
@@ -138,7 +141,7 @@ struct Application::State
 
     [[nodiscard]] bool ShouldLimitFramerate() const
     {
-        return !diagnostic_config_ || diagnostic_config_->presentation == DiagnosticPresentation::Visible;
+        return !run_config_ || run_config_->presentation == Presentation::Visible;
     }
 
     void AlignWithFramerate() { frame_clock_.AlignWithFramerate(ShouldLimitFramerate()); }
@@ -253,25 +256,24 @@ void Application::Initialize()
 
     InitializeReflectionTypes();
 
-    state_->offscreen_ = state_->diagnostic_config_.has_value() &&
-                         state_->diagnostic_config_->presentation == DiagnosticPresentation::Offscreen;
-    const bool hidden_diagnostic = state_->diagnostic_config_.has_value() &&
-                                   state_->diagnostic_config_->presentation == DiagnosticPresentation::Hidden;
+    state_->offscreen_ =
+        state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Offscreen;
+    const bool hidden = state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Hidden;
     bool realize_hidden_x11 = false;
     if (!state_->offscreen_)
     {
         state_->glfw_.Initialize();
-        realize_hidden_x11 = state_->glfw_.ConfigureForVulkan(hidden_diagnostic);
+        realize_hidden_x11 = state_->glfw_.ConfigureForVulkan(hidden);
         ErrorHandling::Ensure(state_->glfw_.IsVulkanSupported(), "GLFW reports no Vulkan support");
     }
 
     {
         u32 window_width = 900;
         u32 window_height = 900;
-        if (state_->diagnostic_config_.has_value() && state_->diagnostic_config_->framebuffer_size.has_value())
+        if (state_->run_config_.has_value() && state_->run_config_->framebuffer_size.has_value())
         {
-            window_width = state_->diagnostic_config_->framebuffer_size->x();
-            window_height = state_->diagnostic_config_->framebuffer_size->y();
+            window_width = state_->run_config_->framebuffer_size->x();
+            window_height = state_->run_config_->framebuffer_size->y();
         }
         else if (!state_->offscreen_)
         {
@@ -289,17 +291,17 @@ void Application::Initialize()
             state_->window_ = std::make_unique<Window>(*this, window_width, window_height);
         }
     }
-    if (state_->diagnostic_config_.has_value() && state_->diagnostic_config_->framebuffer_size.has_value())
+    if (state_->run_config_.has_value() && state_->run_config_->framebuffer_size.has_value())
     {
-        state_->window_->SetFixedFramebufferSize(*state_->diagnostic_config_->framebuffer_size);
+        state_->window_->SetFixedFramebufferSize(*state_->run_config_->framebuffer_size);
     }
     if (realize_hidden_x11)
     {
         state_->glfw_.ShowWindow(*state_->window_);
         state_->glfw_.PollEvents();
-        if (state_->diagnostic_config_->framebuffer_size.has_value())
+        if (state_->run_config_->framebuffer_size.has_value())
         {
-            state_->window_->SetFramebufferSize(*state_->diagnostic_config_->framebuffer_size);
+            state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
         }
     }
 
@@ -315,9 +317,9 @@ void Application::Initialize()
     else
     {
         const vk::ImageUsageFlags diagnostic_usage =
-            state_->diagnostic_config_.has_value() &&
-                    (!state_->diagnostic_config_->captures.empty() || state_->diagnostic_config_->video.has_value() ||
-                     state_->diagnostic_config_->checkpoints.has_value())
+            state_->run_config_.has_value() &&
+                    (!state_->run_config_->captures.empty() || state_->run_config_->video.has_value() ||
+                     state_->run_config_->checkpoints.has_value())
                 ? vk::ImageUsageFlagBits::eTransferSrc
                 : vk::ImageUsageFlags{};
         auto swapchain = std::make_unique<Swapchain>(
@@ -327,13 +329,13 @@ void Application::Initialize()
             state_->present_mode_);
         state_->swapchain_ = swapchain.get();
         state_->render_target_ = std::move(swapchain);
-        if (state_->diagnostic_config_.has_value() && state_->diagnostic_config_->framebuffer_size.has_value())
+        if (state_->run_config_.has_value() && state_->run_config_->framebuffer_size.has_value())
         {
-            const auto requested = *state_->diagnostic_config_->framebuffer_size;
+            const auto requested = *state_->run_config_->framebuffer_size;
             const vk::Extent2D actual = state_->render_target_->GetExtent();
             ErrorHandling::Ensure(
                 actual.width == requested.x() && actual.height == requested.y(),
-                "Vulkan surface extent is {}x{}, but diagnostic framebuffer_size requested {}x{}",
+                "Vulkan surface extent is {}x{}, but the run requested {}x{}",
                 actual.width,
                 actual.height,
                 requested.x(),
@@ -343,8 +345,10 @@ void Application::Initialize()
     if (realize_hidden_x11) state_->glfw_.HideWindow(*state_->window_);
     state_->CreateFrames();
 
+    const bool use_local_layout =
+        !state_->run_config_ || (state_->input_record_path_ && state_->run_config_->initial_imgui_settings.empty());
     const std::optional<std::filesystem::path> imgui_ini_path =
-        state_->diagnostic_config_.has_value() ? std::nullopt : std::optional{state_->executable_dir_ / "imgui.ini"};
+        use_local_layout ? std::optional{state_->executable_dir_ / "imgui.ini"} : std::nullopt;
     const auto font_path = GetContentDir() / "fonts" / "JetBrainsMonoNerdFontMono-Regular.ttf";
     state_->imgui_.Initialize(
         *state_->device_context_,
@@ -354,12 +358,12 @@ void Application::Initialize()
         state_->offscreen_,
         imgui_ini_path,
         font_path);
-    if (state_->diagnostic_config_)
+    if (state_->run_config_)
     {
-        ApplicationImGui::LoadSettings(state_->diagnostic_config_->initial_imgui_settings);
+        ApplicationImGui::LoadSettings(state_->run_config_->initial_imgui_settings);
     }
 
-    if (!state_->diagnostic_config_ || state_->diagnostic_config_->show_diagnostic_window)
+    if (!state_->run_config_ || state_->run_config_->show_diagnostic_window)
     {
         const std::filesystem::path output_root = state_->executable_dir_ / "perf-recordings";
         const std::string output_name = fmt::format("klvk-profile-{}", os::GetProcessId());
@@ -396,11 +400,11 @@ void Application::RunImpl()
             }
         });
     Initialize();
-    if (state_->diagnostic_config_.has_value())
+    if (state_->run_config_ && !state_->input_record_path_)
     {
-        if (state_->diagnostic_config_->framebuffer_size.has_value())
+        if (state_->run_config_->framebuffer_size.has_value())
         {
-            state_->window_->SetFramebufferSize(*state_->diagnostic_config_->framebuffer_size);
+            state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
             const auto framebuffer_size = state_->window_->GetFramebufferSize();
             const vk::Extent2D target_extent = state_->render_target_->GetExtent();
             if (state_->swapchain_ &&
@@ -409,21 +413,18 @@ void Application::RunImpl()
                 state_->RecreateSwapchain(*this);
             }
         }
-        // A replay that carries its own input must not also receive the real
-        // thing: with a visible window, moving the cursor across it would alter
-        // the run being reproduced.
-        if (!state_->diagnostic_config_->input.empty())
+        const RunConfig& config = *state_->run_config_;
+        state_->replaying_ = state_->replaying_ || !config.input.empty() || !config.dialogs.empty() ||
+                             !config.clock.frame_durations_ns.empty();
+        if (state_->replaying_)
         {
             state_->window_->SetPlatformInputEnabled(false);
-        }
-        if (state_->diagnostic_config_->presentation == DiagnosticPresentation::Visible)
-        {
-            state_->window_->EnableReplayControls();
+            if (config.presentation == Presentation::Visible) state_->window_->EnableReplayControls();
         }
         state_->InitTime();
         state_->completed_frames_ = 0;
         state_->diagnostic_runner_ = std::make_unique<DiagnosticRunner>(
-            *state_->diagnostic_config_,
+            *state_->run_config_,
             kFramesInFlight,
             state_->event_manager_,
             *state_->window_);
@@ -452,11 +453,12 @@ void Application::RunImpl()
             state_->diagnostic_runner_->ProcessAllCompleted();
             if (state_->write_checkpoints_path_.has_value())
             {
-                DiagnosticRunConfig blessed = *state_->diagnostic_config_;
+                RunConfig blessed = *state_->run_config_;
+                if (blessed.video && blessed.video->generated_path) blessed.video.reset();
                 blessed.checkpoints->expected = state_->diagnostic_runner_->GetCheckpoints();
                 Filesystem::WriteFile(
                     *state_->write_checkpoints_path_,
-                    klvk::AsBytes(DiagnosticRunConfigToJson(blessed).dump(2) + "\n"));
+                    klvk::AsBytes(RunConfigToJson(blessed).dump(2) + "\n"));
                 fmt::println(
                     "klvk: wrote {} checkpoint hash(es) to {}",
                     blessed.checkpoints->expected.size(),
@@ -474,41 +476,29 @@ void Application::RunImpl()
         state_->input_recorder_->Write(
             state_->window_->GetFramebufferSize(),
             state_->GetFixedStepNanoseconds(),
-            state_->diagnostic_config_.has_value() ? state_->diagnostic_config_->application : nlohmann::json::object(),
-            state_->executable_dir_);
+            state_->run_config_.has_value() ? state_->run_config_->application : nlohmann::json::object(),
+            state_->executable_dir_,
+            state_->generated_input_record_path_);
     }
 }
 
-void Application::RunWithArguments(int argc, char** argv)
+void Application::RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device)
 {
-    ErrorHandling::Ensure(argc >= 0, "Invalid negative argument count");
-    std::vector<std::string_view> arguments;
-    arguments.reserve(static_cast<size_t>(argc > 0 ? argc - 1 : 0));
-    for (int index = 1; index < argc; ++index)
+    RunWithArguments(ParseRunArguments(argc, argv, nullptr, default_video_device));
+}
+
+void Application::RunWithArguments(RunArguments arguments)
+{
+    if (!arguments.help.empty())
     {
-        ErrorHandling::Ensure(argv[index] != nullptr, "Null command-line argument at index {}", index);
-        arguments.emplace_back(argv[index]);
+        fmt::print("{}", arguments.help);
+        return;
     }
-    const DiagnosticCommandLine command_line = ParseDiagnosticCommandLine(arguments);
-    if (command_line.config_path.has_value())
-    {
-        state_->diagnostic_config_ =
-            LoadDiagnosticRunConfig(*command_line.config_path, os::GetExecutableDir(), command_line.presentation);
-    }
-    if (command_line.presentation.has_value())
-    {
-        ErrorHandling::Ensure(
-            state_->diagnostic_config_.has_value(),
-            "--klvk-presentation overrides a diagnostic configuration and requires --klvk-diagnostics");
-    }
-    state_->input_record_path_ = command_line.input_record_path;
-    if (command_line.write_checkpoints_path.has_value())
-    {
-        ErrorHandling::Ensure(
-            state_->diagnostic_config_.has_value() && state_->diagnostic_config_->checkpoints.has_value(),
-            "--klvk-write-checkpoints requires a diagnostic configuration with a 'checkpoints' section");
-        state_->write_checkpoints_path_ = command_line.write_checkpoints_path;
-    }
+    state_->run_config_ = std::move(arguments.config);
+    state_->input_record_path_ = std::move(arguments.input_record_path);
+    state_->generated_input_record_path_ = arguments.generated_input_record_path;
+    state_->write_checkpoints_path_ = std::move(arguments.write_checkpoints_path);
+    state_->replaying_ = arguments.replay;
     Run();
 }
 
@@ -518,10 +508,10 @@ void Application::PreTick()
     // vk::Result::eErrorOutOfDateKHR alone: on Wayland the compositor silently
     // stretches the presented image instead of invalidating the swapchain.
     {
-        if (!state_->replay_finished_ && state_->diagnostic_config_.has_value() &&
-            state_->diagnostic_config_->framebuffer_size.has_value())
+        if (!state_->replay_finished_ && state_->run_config_.has_value() &&
+            state_->run_config_->framebuffer_size.has_value())
         {
-            state_->window_->SetFramebufferSize(*state_->diagnostic_config_->framebuffer_size);
+            state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
         }
         const auto framebuffer_size = state_->window_->GetFramebufferSize();
         const vk::Extent2D extent = state_->render_target_->GetExtent();
@@ -688,11 +678,10 @@ void Application::PreTick()
     }
     std::optional<u64> imgui_step = state_->GetFixedStepNanoseconds();
     std::optional<float> recorded_imgui_duration;
-    if (!state_->replay_finished_ && state_->diagnostic_config_ &&
-        !state_->diagnostic_config_->clock.frame_durations_ns.empty())
+    if (!state_->replay_finished_ && state_->run_config_ && !state_->run_config_->clock.frame_durations_ns.empty())
     {
         imgui_step = state_->frame_clock_.GetLastFrameDurationNanoseconds();
-        const auto& durations = state_->diagnostic_config_->clock.imgui_frame_durations_seconds;
+        const auto& durations = state_->run_config_->clock.imgui_frame_durations_seconds;
         if (!durations.empty())
         {
             recorded_imgui_duration = durations[std::min(state_->completed_frames_, durations.size() - 1)];
@@ -726,10 +715,8 @@ void Application::PostTick()
     }
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
-    if (state_->diagnostic_window_)
-        state_->diagnostic_window_->Draw(state_->diagnostic_runner_ && !state_->replay_finished_);
-    if (state_->diagnostic_runner_ && !state_->replay_finished_ &&
-        state_->diagnostic_config_->presentation == DiagnosticPresentation::Visible)
+    if (state_->diagnostic_window_) state_->diagnostic_window_->Draw(state_->replaying_);
+    if (state_->replaying_ && state_->run_config_->presentation == Presentation::Visible)
     {
         ApplicationImGui::DrawReplayOverlay();
     }
@@ -907,15 +894,15 @@ std::filesystem::path Application::GetShaderDir() const
     return GetContentDir() / "shaders";
 }
 
-const nlohmann::json* Application::GetDiagnosticApplicationConfig() const noexcept
+const nlohmann::json* Application::GetRunApplicationConfig() const noexcept
 {
-    return state_->diagnostic_config_.has_value() ? &state_->diagnostic_config_->application : nullptr;
+    return state_->run_config_.has_value() ? &state_->run_config_->application : nullptr;
 }
 
-std::optional<u64> Application::GetDiagnosticExitFrame() const noexcept
+std::optional<u64> Application::GetRunExitFrame() const noexcept
 {
-    if (state_->replay_finished_ || !state_->diagnostic_config_.has_value()) return std::nullopt;
-    return state_->diagnostic_config_->exit.frame;
+    if (state_->replay_finished_ || !state_->run_config_.has_value()) return std::nullopt;
+    return state_->run_config_->exit.frame;
 }
 
 std::optional<std::filesystem::path> Application::OpenFileDialog(
@@ -939,7 +926,7 @@ std::optional<std::filesystem::path> Application::AnswerFileDialog(
 {
     // A replay must not put a dialog on screen: it may have no display at all,
     // and an answer that came from a person is not reproducible anyway.
-    if (state_->diagnostic_runner_ && state_->diagnostic_runner_->AnswersDialogs())
+    if (state_->diagnostic_runner_ && (state_->replaying_ || state_->diagnostic_runner_->AnswersDialogs()))
     {
         return state_->diagnostic_runner_->TakeDialogAnswer();
     }

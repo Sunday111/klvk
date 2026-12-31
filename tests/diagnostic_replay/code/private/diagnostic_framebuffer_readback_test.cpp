@@ -75,7 +75,7 @@ private:
         const u64 expected_hash = DiagnosticFramebufferReadback::HashPixels(first_pixels);
         tests::Ensure(expected_hash == 13'725'386'680'924'731'485ULL, "checkpoint hash algorithm changed unexpectedly");
 
-        const DiagnosticCheckpointConfig config{
+        const CheckpointConfig config{
             .every_frames = 2,
             .include_ui = false,
             .expected = {{.frame = 2, .hash = expected_hash}, {.frame = 4, .hash = expected_hash}}};
@@ -86,7 +86,7 @@ private:
 
         tests::Ensure(
             readback.GetCheckpoints() ==
-                std::vector<DiagnosticCheckpoint>{
+                std::vector<Checkpoint>{
                     {.frame = 2, .hash = expected_hash},
                     {.frame = 4, .hash = DiagnosticFramebufferReadback::HashPixels(changed_pixels)},
                     {.frame = 6, .hash = DiagnosticFramebufferReadback::HashPixels(changed_pixels)}},

@@ -24,7 +24,7 @@ namespace klvk
 
 DiagnosticFramebufferReadback::DiagnosticFramebufferReadback(
     size_t frames_in_flight,
-    const std::optional<DiagnosticCheckpointConfig>& checkpoints)
+    const std::optional<CheckpointConfig>& checkpoints)
     : pending_(frames_in_flight)
 {
     if (checkpoints.has_value()) expected_checkpoints_ = checkpoints->expected;
@@ -233,10 +233,10 @@ void DiagnosticFramebufferReadback::ProcessAllCompleted(DiagnosticVideoRecorder&
 
 void DiagnosticFramebufferReadback::RecordCheckpoint(u64 frame, std::span<const std::byte> pixels)
 {
-    const DiagnosticCheckpoint checkpoint{.frame = frame, .hash = HashPixels(pixels)};
+    const Checkpoint checkpoint{.frame = frame, .hash = HashPixels(pixels)};
     checkpoints_.push_back(checkpoint);
 
-    const auto expected = std::ranges::find(expected_checkpoints_, frame, &DiagnosticCheckpoint::frame);
+    const auto expected = std::ranges::find(expected_checkpoints_, frame, &Checkpoint::frame);
     if (expected == std::ranges::end(expected_checkpoints_) || expected->hash == checkpoint.hash) return;
     if (first_divergence_.has_value() && first_divergence_->frame <= frame) return;
     first_divergence_ = checkpoint;
@@ -245,8 +245,7 @@ void DiagnosticFramebufferReadback::RecordCheckpoint(u64 frame, std::span<const 
 void DiagnosticFramebufferReadback::EnsureComplete() const
 {
     if (!first_divergence_.has_value()) return;
-    const auto expected =
-        std::ranges::find(expected_checkpoints_, first_divergence_->frame, &DiagnosticCheckpoint::frame);
+    const auto expected = std::ranges::find(expected_checkpoints_, first_divergence_->frame, &Checkpoint::frame);
     ErrorHandling::ThrowWithMessage(
         "Diagnostic replay diverged at frame {}: expected checkpoint hash {}, got {}",
         first_divergence_->frame,

@@ -4,12 +4,12 @@ namespace klvk
 {
 
 DiagnosticRunner::DiagnosticRunner(
-    const DiagnosticRunConfig& config,
+    const RunConfig& config,
     size_t frames_in_flight,
     events::EventManager& event_manager,
     Window& window)
     : input_player_(window, config.initial_cursor_position),
-      replay_(config, event_manager, [this](const DiagnosticInputEvent& input) { input_player_.Apply(input); }),
+      replay_(config, event_manager, [this](const InputEvent& input) { input_player_.Apply(input); }),
       video_(config),
       readback_(frames_in_flight, config.checkpoints)
 {
@@ -71,12 +71,12 @@ bool DiagnosticRunner::RecordReadback(
     return recorded;
 }
 
-const std::vector<DiagnosticCheckpoint>& DiagnosticRunner::GetCheckpoints() const noexcept
+const std::vector<Checkpoint>& DiagnosticRunner::GetCheckpoints() const noexcept
 {
     return readback_.GetCheckpoints();
 }
 
-std::optional<DiagnosticCheckpoint> DiagnosticRunner::GetFirstDivergence() const noexcept
+std::optional<Checkpoint> DiagnosticRunner::GetFirstDivergence() const noexcept
 {
     return readback_.GetFirstDivergence();
 }

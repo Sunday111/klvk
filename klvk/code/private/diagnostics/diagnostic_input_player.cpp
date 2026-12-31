@@ -28,15 +28,14 @@ void DiagnosticInputPlayer::Finish()
     {
         if (window_.keys_.test(index))
         {
-            Apply(DiagnosticKeyInput{.key = static_cast<Key>(index), .action = InputAction::Release});
+            Apply(KeyInput{.key = static_cast<Key>(index), .action = InputAction::Release});
         }
     }
     for (size_t index = 0; index != window_.mouse_buttons_.size(); ++index)
     {
         if (window_.mouse_buttons_.test(index))
         {
-            Apply(
-                DiagnosticMouseButtonInput{.button = static_cast<MouseButton>(index), .action = InputAction::Release});
+            Apply(MouseButtonInput{.button = static_cast<MouseButton>(index), .action = InputAction::Release});
         }
     }
     window_.ResumeLiveInput();
@@ -66,37 +65,37 @@ void DiagnosticInputPlayer::ApplyModifier(Key key)
     ImGui::GetIO().AddKeyEvent(found->flag, window_.IsKeyPressed(found->left) || window_.IsKeyPressed(found->right));
 }
 
-void DiagnosticInputPlayer::Apply(const DiagnosticInputEvent& input)
+void DiagnosticInputPlayer::Apply(const InputEvent& input)
 {
     ImGuiIO& io = ImGui::GetIO();
     std::visit(
         [&](const auto& event)
         {
             using Event = std::decay_t<decltype(event)>;
-            if constexpr (std::is_same_v<Event, DiagnosticMouseMoveInput>)
+            if constexpr (std::is_same_v<Event, MouseMoveInput>)
             {
                 window_.OnMouseMove(event.position);
                 io.AddMousePosEvent(event.position.x(), event.position.y());
             }
-            else if constexpr (std::is_same_v<Event, DiagnosticMouseButtonInput>)
+            else if constexpr (std::is_same_v<Event, MouseButtonInput>)
             {
                 const bool pressed = event.action == InputAction::Press;
                 window_.OnMouseButton(event.button, event.action);
                 io.AddMouseButtonEvent(MouseButtonToImGui(event.button), pressed);
             }
-            else if constexpr (std::is_same_v<Event, DiagnosticMouseScrollInput>)
+            else if constexpr (std::is_same_v<Event, MouseScrollInput>)
             {
                 window_.OnMouseScroll(event.offset.x(), event.offset.y());
                 io.AddMouseWheelEvent(event.offset.x(), event.offset.y());
             }
-            else if constexpr (std::is_same_v<Event, DiagnosticKeyInput>)
+            else if constexpr (std::is_same_v<Event, KeyInput>)
             {
                 const bool pressed = event.action == InputAction::Press;
                 window_.OnKey(event.key, event.action);
                 io.AddKeyEvent(static_cast<ImGuiKey>(KeyToImGui(event.key)), pressed);
                 ApplyModifier(event.key);
             }
-            else if constexpr (std::is_same_v<Event, DiagnosticTextInput>)
+            else if constexpr (std::is_same_v<Event, TextInput>)
             {
                 window_.OnTextInput(event.codepoint);
                 io.AddInputCharacter(event.codepoint);

@@ -61,11 +61,11 @@ void TestFramePhasesAndCompletion()
 {
     klvk::events::EventManager events;
     QuitObserver quit(events);
-    klvk::DiagnosticRunConfig config;
+    klvk::RunConfig config;
     config.input = {{
         .frame = 1,
         .time_ns = std::nullopt,
-        .event = klvk::DiagnosticKeyInput{.key = klvk::Key::W, .action = klvk::InputAction::Press},
+        .event = klvk::KeyInput{.key = klvk::Key::W, .action = klvk::InputAction::Press},
     }};
     config.captures = {
         {.frame = 1, .time_ns = std::nullopt, .path = "before_ui.ppm", .include_ui = false},
@@ -73,11 +73,11 @@ void TestFramePhasesAndCompletion()
     config.dialogs = {{.frame = 1, .answer = "chosen.json"}, {.frame = 2, .answer = std::nullopt}};
     config.exit.frame = 3;
 
-    std::vector<klvk::DiagnosticInputEvent> applied;
+    std::vector<klvk::InputEvent> applied;
     klvk::DiagnosticReplayScheduler replay(
         config,
         events,
-        [&](const klvk::DiagnosticInputEvent& input) { applied.push_back(input); });
+        [&](const klvk::InputEvent& input) { applied.push_back(input); });
 
     replay.AdvanceInput(1, klvk::TimerDuration::zero());
     Ensure(applied == std::vector{config.input.front().event}, "frame input was not applied before capture scheduling");
@@ -110,27 +110,27 @@ void TestTimeCatchUpAndAfterLastCapture()
 {
     klvk::events::EventManager events;
     QuitObserver quit(events);
-    klvk::DiagnosticRunConfig config;
+    klvk::RunConfig config;
     config.input = {
         {.frame = std::nullopt,
          .time_ns = 5,
-         .event = klvk::DiagnosticKeyInput{.key = klvk::Key::A, .action = klvk::InputAction::Press}},
+         .event = klvk::KeyInput{.key = klvk::Key::A, .action = klvk::InputAction::Press}},
         {.frame = std::nullopt,
          .time_ns = 10,
-         .event = klvk::DiagnosticKeyInput{.key = klvk::Key::B, .action = klvk::InputAction::Press}},
+         .event = klvk::KeyInput{.key = klvk::Key::B, .action = klvk::InputAction::Press}},
         {.frame = std::nullopt,
          .time_ns = 10,
-         .event = klvk::DiagnosticKeyInput{.key = klvk::Key::C, .action = klvk::InputAction::Press}}};
+         .event = klvk::KeyInput{.key = klvk::Key::C, .action = klvk::InputAction::Press}}};
     config.captures = {
         {.frame = std::nullopt, .time_ns = 5, .path = "first.ppm", .include_ui = false},
         {.frame = std::nullopt, .time_ns = 10, .path = "second.ppm", .include_ui = false}};
     config.exit.after_last_capture = true;
 
-    std::vector<klvk::DiagnosticInputEvent> applied;
+    std::vector<klvk::InputEvent> applied;
     klvk::DiagnosticReplayScheduler replay(
         config,
         events,
-        [&](const klvk::DiagnosticInputEvent& input) { applied.push_back(input); });
+        [&](const klvk::InputEvent& input) { applied.push_back(input); });
 
     replay.AdvanceInput(1, klvk::TimerDuration{10});
     Ensure(
@@ -153,12 +153,12 @@ void TestTimeCatchUpAndAfterLastCapture()
 void TestCheckpointCapturePlan()
 {
     klvk::events::EventManager events;
-    klvk::DiagnosticRunConfig config;
+    klvk::RunConfig config;
     config.captures = {{.frame = 2, .time_ns = std::nullopt, .path = "frame.ppm", .include_ui = false}};
-    config.checkpoints = klvk::DiagnosticCheckpointConfig{.every_frames = 2, .include_ui = false, .expected = {}};
+    config.checkpoints = klvk::CheckpointConfig{.every_frames = 2, .include_ui = false, .expected = {}};
     config.exit.frame = 5;
 
-    klvk::DiagnosticReplayScheduler replay(config, events, [](const klvk::DiagnosticInputEvent&) {});
+    klvk::DiagnosticReplayScheduler replay(config, events, [](const klvk::InputEvent&) {});
     replay.Advance(2, klvk::TimerDuration::zero());
     const klvk::DiagnosticCaptureBatch frame_two = replay.GetCaptureBatch(false);
     Ensure(frame_two.capture_indices.size() == 2, "coincident capture and checkpoint were not coalesced");
@@ -176,13 +176,13 @@ void TestCheckpointCapturePlan()
 void TestCaptureBatchStateTransitions()
 {
     klvk::events::EventManager events;
-    klvk::DiagnosticRunConfig config;
+    klvk::RunConfig config;
     config.captures = {
         {.frame = 1, .time_ns = std::nullopt, .path = "first.ppm", .include_ui = false},
         {.frame = 2, .time_ns = std::nullopt, .path = "second.ppm", .include_ui = false}};
     config.exit.frame = 3;
 
-    klvk::DiagnosticReplayScheduler replay(config, events, [](const klvk::DiagnosticInputEvent&) {});
+    klvk::DiagnosticReplayScheduler replay(config, events, [](const klvk::InputEvent&) {});
     replay.Advance(1, klvk::TimerDuration::zero());
     const klvk::DiagnosticCaptureBatch stale = replay.GetCaptureBatch(false);
     replay.Advance(2, klvk::TimerDuration::zero());
@@ -200,7 +200,7 @@ void TestCaptureBatchStateTransitions()
 
 void TestDisabledVideoRecording()
 {
-    const klvk::DiagnosticRunConfig config;
+    const klvk::RunConfig config;
     klvk::DiagnosticVideoRecorder recorder(config);
     Ensure(!recorder.NeedsFrame(false) && !recorder.NeedsFrame(true), "an unconfigured video requested frames");
     Ensure(!recorder.ReserveFrame(false).has_value(), "an unconfigured video reserved a frame");
@@ -217,17 +217,27 @@ void TestVideoRecording()
     std::filesystem::create_directories(root);
     auto cleanup = edt::OnScopeLeave([&] { std::filesystem::remove_all(root); });
 
-    klvk::DiagnosticRunConfig config;
-    config.framebuffer_size = edt::Vec2<u32>{4, 4};
-    config.clock.fixed_step_ns = 20'000'000;
-    config.video = klvk::DiagnosticVideoConfig{
-        .path = root / "recording.mp4",
-        .encoding = klvk::DiagnosticVideoEncoding::Mpeg4,
-        .encoding_device = klvk::DiagnosticVideoEncodingDevice::Cpu,
-        .compression_level = 3,
-        .include_ui = false,
-        .log_ffmpeg = false};
-
+    const std::array<std::string_view, 14> arguments{
+        "--klvk",
+        "run",
+        "--size",
+        "4x4",
+        "--fps",
+        "60",
+        "--frames",
+        "3",
+        "--video",
+        "recording.mp4",
+        "--codec",
+        "mpeg4",
+        "--video-ui",
+        "off"};
+    auto config = klvk::ParseRunArguments(arguments, root).config.value();
+    Ensure(
+        config.presentation == klvk::Presentation::Offscreen && config.exit.frame == 3 &&
+            config.framebuffer_size == edt::Vec2<u32>{4, 4} && config.video.has_value(),
+        "invalid direct video configuration");
+    config.video->log_ffmpeg = false;
     klvk::DiagnosticVideoRecorder recorder(config);
     Ensure(recorder.NeedsFrame(false), "configured video stage was not requested");
     Ensure(!recorder.NeedsFrame(true), "video requested the wrong UI stage");
@@ -259,7 +269,8 @@ void TestVideoRecording()
         }
     }
     Ensure(video_stream >= 0, "recorded file has no video stream");
-    const AVCodecParameters& parameters = *format->streams[static_cast<size_t>(video_stream)]->codecpar;
+    const auto& stream = *format->streams[static_cast<size_t>(video_stream)];
+    const AVCodecParameters& parameters = *stream.codecpar;
     Ensure(parameters.codec_id == AV_CODEC_ID_MPEG4, "recorded video uses the wrong codec");
     Ensure(parameters.width == 4 && parameters.height == 4, "recorded video has the wrong dimensions");
 
@@ -269,10 +280,41 @@ void TestVideoRecording()
     size_t frame_packets = 0;
     while (av_read_frame(format, packet) >= 0)
     {
-        if (packet->stream_index == video_stream) ++frame_packets;
+        if (packet->stream_index == video_stream)
+        {
+            const auto timestamp = av_rescale_q(packet->pts, stream.time_base, AVRational{1, 1'000'000'000});
+            Ensure(
+                timestamp == static_cast<i64>(frame_packets) * 16'666'667,
+                "video timestamps drifted from the fixed clock");
+            ++frame_packets;
+        }
         av_packet_unref(packet);
     }
     Ensure(frame_packets == 3, "recorded video has the wrong frame count");
+
+    const std::array<std::string_view, 11>
+        automatic{"--klvk", "run", "--size", "4x4", "--fps", "60", "--frames", "1", "--video", "--codec", "mpeg4"};
+    const auto run = klvk::ParseRunArguments(automatic, root);
+    const auto& occupied = run.config->video->path;
+    Ensure(occupied.parent_path() == root, "direct video was not executable-relative");
+    klvk::DiagnosticVideoRecorder other(*run.config);
+    const auto index = other.ReserveFrame(true);
+    Ensure(index.has_value(), "automatic video did not reserve a frame");
+    other.WriteFrame(std::vector<std::byte>(4 * 4 * 4), true, *index);
+    klvk::Filesystem::WriteFile(occupied, klvk::AsBytes("already here"));
+    other.Finish();
+    Ensure(klvk::Filesystem::ReadTextFile(occupied) == "already here", "video overwrote a concurrent output");
+    size_t renamed = 0;
+    for (const auto& item : std::filesystem::directory_iterator(root))
+    {
+        if (item.path() == occupied || item.path() == config.video->path) continue;
+        Ensure(
+            item.path().filename().string().starts_with("replay_") && item.path().extension() == ".mp4" &&
+                item.file_size() > 0,
+            "unexpected output after a collision");
+        ++renamed;
+    }
+    Ensure(renamed == 1, "automatic video did not retry a collision exactly once");
 }
 
 void TestDiagnosticOutputWrites()
@@ -324,6 +366,75 @@ void TestDiagnosticOutputWrites()
 #endif
 }
 
+void TestRecordingCompletion()
+{
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = std::filesystem::temp_directory_path() / ("klvk_session_" + std::to_string(nonce));
+    std::filesystem::create_directories(root);
+    auto cleanup = edt::OnScopeLeave([&] { std::filesystem::remove_all(root); });
+    const auto path = root / "session.json";
+    const auto answer = root / "chosen.json";
+    klvk::events::EventManager events;
+    klvk::DiagnosticInputRecorder recorder(path, events, edt::Vec2f{10.f, 12.f});
+    recorder.RecordInitialUi("[Window][Controls]\nPos=10,20\n", true);
+    recorder.BeginFrame(1);
+    recorder.RecordDialog(answer, root);
+    recorder.RecordDialog(std::nullopt, root);
+    events.Emit(klvk::events::OnKey{.key = klvk::Key::W, .action = klvk::InputAction::Press});
+    recorder.RecordFrameDuration(20'000'000, 0.02f);
+    recorder.BeginFrame(2);
+
+    const std::string marker = "occupied";
+    klvk::Filesystem::WriteFile(path, klvk::AsBytes(marker));
+    recorder.Write({320, 240}, 20'000'000, {{"seed", 7}}, root, true);
+    Ensure(klvk::Filesystem::ReadTextFile(path) == marker, "automatic recording overwrote an existing file");
+    size_t saved = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(root))
+    {
+        if (entry.path() == path) continue;
+        Ensure(
+            entry.path().filename().string().starts_with("record_") && entry.path().extension() == ".json" &&
+                klvk::LoadRunConfig(entry.path(), root).application.at("seed") == 7,
+            "invalid recording after a name collision");
+        ++saved;
+    }
+    Ensure(saved == 1, "expected one recording after a name collision");
+
+    for (bool fixed : {false, true})
+    {
+        recorder.Write({320, 240}, fixed ? std::optional<u64>{20'000'000} : std::nullopt, {{"seed", 7}}, root);
+        const std::array<std::string_view, 5> arguments{
+            "--klvk",
+            "replay",
+            "session.json",
+            "--presentation",
+            "offscreen"};
+        const auto config = klvk::ParseRunArguments(arguments, root).config.value();
+        Ensure(config.exit.frame == 2, "final input lost its follow-up frame");
+        Ensure(
+            config.show_diagnostic_window && config.initial_imgui_settings == "[Window][Controls]\nPos=10,20\n",
+            "replay lost the recorded UI state");
+        Ensure(config.application.at("seed") == 7, "replay lost application data");
+        Ensure(config.clock.fixed_step_ns.has_value() == fixed, "replay changed the recorded clock mode");
+        QuitObserver quit(events);
+        std::vector<klvk::InputEvent> applied;
+        klvk::DiagnosticReplayScheduler replay(
+            config,
+            events,
+            [&](const klvk::InputEvent& event) { applied.push_back(event); });
+        replay.AdvanceInput(1, klvk::TimerDuration::zero());
+        Ensure(
+            applied.size() == 1 && std::get<klvk::KeyInput>(applied.front()).key == klvk::Key::W,
+            "replay missed the last key press");
+        Ensure(replay.TakeDialogAnswer() == answer && !replay.TakeDialogAnswer(), "recorded dialog responses changed");
+        replay.Advance(1, klvk::TimerDuration::zero());
+        Ensure(quit.GetCount() == 0, "replay stopped before rendering the final input effect");
+        replay.Advance(2, klvk::TimerDuration{20'000'000});
+        Ensure(quit.GetCount() == 1, "replay did not stop after the final input effect");
+        replay.EnsureComplete();
+    }
+}
+
 void TestRecordedFrameClock()
 {
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -351,8 +462,10 @@ void TestRecordedFrameClock()
         if (frame == 19) events.Emit(klvk::events::OnKey{.key = klvk::Key::W, .action = klvk::InputAction::Press});
         recorded_distance += live_deltas.back();
     }
+    recorder.BeginFrame(durations.size() + 1);
     recorder.Write({320, 240}, std::nullopt, nlohmann::json::object(), path.parent_path());
-    const auto config = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+    const auto config = klvk::LoadRunConfig(path, path.parent_path());
+    Ensure(config.exit.frame == durations.size(), "measured recording counted a pending frame");
     Ensure(
         config.initial_cursor_position == edt::Vec2f{160.f, 120.f},
         "recorded frame clock lost the initial cursor position");
@@ -394,15 +507,16 @@ void TestRecordedFrameClock()
     Ensure(clock.GetLastFrameDurationNanoseconds() == 20'000'000, "fixed clock did not survive recorded-clock reset");
     Ensure(clock.GetElapsedTime(3).count() == 60'000'000, "fixed clock logical time changed");
     recorder.Write({320, 240}, 20'000'000, nlohmann::json::object(), path.parent_path());
-    const auto fixed_config = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+    const auto fixed_config = klvk::LoadRunConfig(path, path.parent_path());
+    Ensure(fixed_config.exit.frame == durations.size(), "fixed recording counted a pending frame");
     Ensure(
         fixed_config.clock.fixed_step_ns == 20'000'000 && fixed_config.clock.frame_durations_ns.empty() &&
             fixed_config.clock.imgui_frame_durations_seconds.empty(),
         "fixed recording retained variable frame durations");
-    auto application_only_document = klvk::DiagnosticRunConfigToJson(config);
+    auto application_only_document = klvk::RunConfigToJson(config);
     application_only_document["clock"].erase("imgui_frame_durations_seconds");
     klvk::Filesystem::WriteFile(path, klvk::AsBytes(application_only_document.dump()));
-    const auto application_only_config = klvk::LoadDiagnosticRunConfig(path, path.parent_path());
+    const auto application_only_config = klvk::LoadRunConfig(path, path.parent_path());
     Ensure(
         application_only_config.clock.frame_durations_ns == durations &&
             application_only_config.clock.imgui_frame_durations_seconds.empty(),
@@ -426,11 +540,11 @@ void TestRecordedFrameClock()
               {"imgui_frame_durations_seconds", nlohmann::json::array()}},
              {{"mode", "fixed"}, {"step_ns", 10}, {"imgui_frame_durations_seconds", {0.01}}}})
     {
-        auto document = klvk::DiagnosticRunConfigToJson(config);
+        auto document = klvk::RunConfigToJson(config);
         document["clock"] = invalid;
         klvk::Filesystem::WriteFile(path, klvk::AsBytes(document.dump()));
         EnsureThrows(
-            [&] { (void)klvk::LoadDiagnosticRunConfig(path, path.parent_path()); },
+            [&] { (void)klvk::LoadRunConfig(path, path.parent_path()); },
             "invalid recorded clock was accepted");
     }
 }
@@ -514,8 +628,7 @@ void TestRecordedImGuiTimingAndLayout()
         Ensure(io.Fonts->Build(), "failed to build the ImGui timing font atlas");
         Ensure(ImGui_ImplGlfw_InitForVulkan(window, false), "failed to initialize headless ImGui input");
         auto shutdown_backend = edt::OnScopeLeave([] { ImGui_ImplGlfw_Shutdown(); });
-        const auto config =
-            replay ? klvk::LoadDiagnosticRunConfig(path, path.parent_path()) : klvk::DiagnosticRunConfig{};
+        const auto config = replay ? klvk::LoadRunConfig(path, path.parent_path()) : klvk::RunConfig{};
         if (replay)
         {
             Ensure(config.show_diagnostic_window, "recording lost the diagnostic window");
@@ -574,6 +687,7 @@ void TestRecordedImGuiTimingAndLayout()
 void Run()
 {
     TestRecordedFrameClock();
+    TestRecordingCompletion();
     TestReplayPacingAndLiveContinuation();
     TestRecordedImGuiTimingAndLayout();
     TestFramePhasesAndCompletion();

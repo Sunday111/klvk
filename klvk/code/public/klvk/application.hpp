@@ -8,8 +8,8 @@
 #include <string_view>
 
 #include "edt/math/matrix.hpp"
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
 #include "klvk/platform/file_dialog.hpp"
+#include "klvk/run_config.hpp"
 #include "klvk/vulkan/swapchain_present_mode.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
 
@@ -42,7 +42,8 @@ public:
 
     virtual void Initialize();
     virtual void Run();
-    void RunWithArguments(int argc, char** argv);
+    void RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
+    void RunWithArguments(RunArguments arguments);
     virtual void PreTick();
     virtual void BeforeSwapchainRender(vk::CommandBuffer command_buffer);
     virtual void Tick();
@@ -59,20 +60,11 @@ public:
     [[nodiscard]] virtual std::filesystem::path GetContentDir() const;
     [[nodiscard]] virtual std::filesystem::path GetShaderDir() const;
 
-    // Present only when RunWithArguments loaded --klvk-diagnostics. Applications
-    // may read their opaque "application" object during Initialize().
-    [[nodiscard]] const nlohmann::json* GetDiagnosticApplicationConfig() const noexcept;
+    // The run configuration's opaque "application" object is available during Initialize().
+    [[nodiscard]] const nlohmann::json* GetRunApplicationConfig() const noexcept;
+    [[nodiscard]] std::optional<u64> GetRunExitFrame() const noexcept;
 
-    // The frame a diagnostic run stops on, for an application that wants to say
-    // how far through it is. Nothing when the run has no frame-based exit, which
-    // includes every run that is not a diagnostic one.
-    [[nodiscard]] std::optional<u64> GetDiagnosticExitFrame() const noexcept;
-
-    // Ask the user for a file. Prefer these over FileDialog itself: a diagnostic
-    // replay answers them from its
-    // recording without a dialog reaching the screen, and a session started with
-    // --klvk-record-input writes the answer into the recording. Only an ordinary
-    // run puts a real dialog up, and that one blocks until the user is done.
+    // Recording stores dialog answers for replay without prompting the user again.
     [[nodiscard]] std::optional<std::filesystem::path> OpenFileDialog(
         std::string_view title,
         std::span<const FileDialog::Filter> filters = {},

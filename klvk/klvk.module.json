@@ -3,6 +3,7 @@
     "Dependencies": {
         "Public": [
             "ass",
+            "clip",
             "edt",
             "fmtlib",
             "refl",

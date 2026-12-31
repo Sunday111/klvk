@@ -20,7 +20,7 @@ FractalApp::~FractalApp() noexcept = default;
 
 void FractalApp::ApplyDiagnosticConfig()
 {
-    const std::optional config = FractalDiagnosticConfig::FromJSON(GetDiagnosticApplicationConfig());
+    const std::optional config = FractalDiagnosticConfig::FromJSON(GetRunApplicationConfig());
     if (!config) return;
 
     if (config->renderer)

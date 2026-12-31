@@ -8,8 +8,8 @@
 #include "diagnostic_input_player.hpp"
 #include "diagnostic_replay_scheduler.hpp"
 #include "diagnostic_video_recorder.hpp"
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/run_config.hpp"
 #include "klvk/timing/timer_manager.hpp"
 
 namespace klvk
@@ -22,7 +22,7 @@ class DiagnosticRunner
 {
 public:
     DiagnosticRunner(
-        const DiagnosticRunConfig& config,
+        const RunConfig& config,
         size_t frames_in_flight,
         events::EventManager& event_manager,
         Window& window);
@@ -44,8 +44,8 @@ public:
         vk::Extent2D extent,
         vk::ImageLayout final_layout);
 
-    [[nodiscard]] const std::vector<DiagnosticCheckpoint>& GetCheckpoints() const noexcept;
-    [[nodiscard]] std::optional<DiagnosticCheckpoint> GetFirstDivergence() const noexcept;
+    [[nodiscard]] const std::vector<Checkpoint>& GetCheckpoints() const noexcept;
+    [[nodiscard]] std::optional<Checkpoint> GetFirstDivergence() const noexcept;
 
     void ProcessCompletedFrame(size_t frame_in_flight);
     void ProcessAllCompleted();

@@ -1,30 +1,57 @@
-# Diagnostics
+# Running, recording and diagnostics
 
-klvk can run the same application interactively, in a hidden native window, or against ordinary offscreen Vulkan
-images. A diagnostic configuration combines presentation, an exact logical clock, replayed input, framebuffer or video
-output, checkpoint comparison, file-dialog answers, application-specific data, and automatic exit.
-
-Applications opt in by calling `Application::RunWithArguments(argc, argv)`. All bundled examples do.
-
-## Run a configuration
-
-Pass the JSON file after YAE's argument separator:
+All bundled examples accept the same klvk commands. From a YAE consumer project, put application arguments
+after YAE's `--` separator and before `--klvk`. Everything after `--klvk` belongs to klvk. Omit the namespace
+for ordinary interactive use. Use `--help` for combined help or `--klvk --help` for engine commands.
 
 ```sh
-yae run klvk_painter2d_example -- --klvk-diagnostics /tmp/painter-run.json
+yae run klvk_minimal_cube_example -- --help
+yae run klvk_minimal_cube_example -- --klvk help
+yae run klvk_minimal_cube_example -- --klvk help run
+yae run klvk_minimal_cube_example -- --klvk run \
+  --presentation offscreen --size 800x600 --fps 60 --frames 30 --capture cube.ppm --capture-frame 30
+yae run klvk_minimal_cube_example -- --klvk run \
+  --size 1920x1080 --fps 60 --frames 600 --video cube.mp4 --codec h264 --video-ui off
+yae run klvk_painter2d_example -- --klvk run /tmp/painter-run.json
 ```
 
-Both `--klvk-diagnostics <file>` and `--klvk-diagnostics=<file>` are accepted. Relative output paths in the
-configuration resolve against the executable directory (`<build>/bin`), not the process working directory.
+## Commands
 
-This configuration replays input, captures two frames, and exits after the last capture:
+| Command | Purpose |
+| --- | --- |
+| `run [FILE]` | Render from options, optionally starting with a JSON configuration. |
+| `record [FILE]` | Write an interactive session to FILE or generate a filename. Use `--config FILE` for initial settings. |
+| `replay FILE` | Watch a session or export its recorded frames. |
+| `help [COMMAND]` | Show available commands or help for one command. Each command also accepts `--help`. |
+
+Use `--option VALUE` or `--option=VALUE`. The configuration supplies the starting values. Explicit options
+override them before validation and graphics initialization. Relative klvk paths, including the configuration
+itself and outputs named inside it, resolve against the executable directory (usually `<build>/bin`).
+Application arguments and opaque `application` data follow the application's own conventions.
+
+| Options | Meaning |
+| --- | --- |
+| `--presentation visible\|hidden\|offscreen`, `--size WIDTHxHEIGHT` | Select the backend and framebuffer dimensions. |
+| `--fps RATE` | Fix the simulation step at the reciprocal of the rate, rounded to nanoseconds. |
+| `--frames COUNT`, `--seconds DURATION` | Choose one exit condition in frames or logical seconds. |
+| `--video [FILE]`, `--codec av1\|h264\|mpeg4`, `--device cpu\|gpu` | Write an MP4 with the selected encoder. |
+| `--compression 0..10`, `--video-ui on\|off` | Set compression and whether the video includes the UI. |
+| `--capture FILE`, `--capture-frame FRAME` | Add a PPM capture to any configured captures. The default frame is 1. |
+| `--checkpoint-every COUNT`, `--write-checkpoints FILE` | Schedule periodic framebuffer hashes and optionally save the reference configuration. |
+
+## Version 2 JSON
+
+Configurations and recordings share the same format. Set `version` to `2`. Use JSON for multiple captures,
+input events, dialog responses, reference hashes, or application settings. For example, save this as
+`/tmp/painter-run.json` for the painter command above.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "presentation": "offscreen",
-  "framebuffer_size": [800, 600],
+  "size": [800, 600],
   "clock": {"mode": "fixed", "step_ns": 16666667},
+  "initial_cursor_position": [400, 300],
   "input": [
     {"frame": 1, "type": "mouse_move", "position": [400, 300]},
     {"frame": 1, "type": "mouse_button", "button": "left", "action": "press"},
@@ -51,12 +78,12 @@ This configuration replays input, captures two frames, and exits after the last 
 | `hidden` | The GLFW surface and swapchain path without a visible desktop window. A display server is still required. |
 | `offscreen` | Ordinary color/depth images, no GLFW initialization, native window, surface, swapchain, or display server. |
 
-Presentation defaults to `hidden` when the field is omitted. Offscreen mode requires an explicit `framebuffer_size`.
+Presentation defaults to `visible` for ordinary runs and `offscreen` for video. Offscreen mode requires an explicit `size`.
 Offscreen mode provides a `Window` abstraction, so existing applications continue to use the same size, viewport, and
 input APIs. Hidden X11 runs briefly realize an undecorated window outside the desktop before hiding it because some
 drivers otherwise report a fallback surface extent.
 
-`framebuffer_size` fixes the output dimensions and is required for captures and checkpoints. The diagnostic runner
+`size` fixes the output dimensions and is required for captures and checkpoints. The diagnostic runner
 enforces it even when application initialization requests another window size.
 
 ## Exact time and triggers
@@ -67,14 +94,14 @@ Triggers use exactly one of:
 - `time_ns`: an exact unsigned nanosecond deadline;
 - `time_seconds`: a hand-authored seconds value rounded to nanoseconds once during parsing.
 
-A fixed clock similarly specifies exactly one of `step_ns` and `step_seconds`. Logical time is the integer product of
-frame and step rather than accumulated floating point. Prefer nanoseconds for a configuration that must round-trip
-exactly; common rates such as 1/60 second do not have an exact binary floating-point representation.
+Omit `clock` for measured time. A fixed clock specifies exactly one of `step_ns` and `fps`, for example
+`{"mode": "fixed", "fps": 60}`. At 60 FPS the step rounds to 16,666,667 ns. Logical time is the integer
+product of frame and step. Serialization writes the exact nanosecond step.
 
 Time-triggered work occurs on the first rendered frame whose logical time reaches the deadline. Capture, checkpoint,
 input, and exit scheduling use a diagnostic `TimerManager` separate from the application's manager, so application
-catch-up work cannot delay diagnostic triggers. A fixed clock also controls ImGui time, and configured runs ignore
-persisted `imgui.ini` state.
+catch-up work cannot delay diagnostic triggers. A fixed clock also controls ImGui time, and replay uses the
+initial layout stored in the configuration.
 
 ## Input replay
 
@@ -108,23 +135,37 @@ hidden mode. Keep the pointer away from a visible replay if UI hover affects app
 
 ## Record a session
 
-`--klvk-record-input <file>` records a normal interactive session and writes a complete replayable configuration:
+Record with measured timing for ordinary playback. Choose a fixed step at recording time to enable MP4 export.
 
 ```sh
-yae run klvk_falling_sand_example -- --klvk-record-input /tmp/session.json
-yae run klvk_falling_sand_example -- --klvk-diagnostics /tmp/session.json
+yae run klvk_falling_sand_example -- --klvk record
+yae run klvk_falling_sand_example -- --klvk record session.json
+yae run klvk_falling_sand_example -- --klvk replay session.json
+yae run klvk_falling_sand_example -- --klvk record fixed.json --fps 60
+yae run klvk_falling_sand_example -- --klvk replay fixed.json --video
 ```
 
-The result uses offscreen presentation, the recorded framebuffer size, a recorded clock, frame-triggered input, and an
-exit at the session's final frame. File-dialog answers obtained through `Application::OpenFileDialog` and
+Omit the filename to save a random `record_<hex>.json` beside the executable. klvk retries if the name
+is taken and prints the final path when the window closes.
+Generated JSON and MP4 filenames require a filesystem that supports hard links.
+
+Recording uses a visible window, native input and dialogs. Close the window to finish. An optional
+`--config FILE` can supply initial size, clock and application data. Leave out scripted input, dialog answers,
+captures, video, checkpoints and exit conditions.
+
+The file stores offscreen presentation, the framebuffer size, measured or fixed timing, frame-triggered input,
+and a frame-based exit. File-dialog answers obtained through `Application::OpenFileDialog` and
 `SaveFileDialog` are recorded too. Add `captures` or `checkpoints` to derive output from the replay.
 
-The optional `initial_imgui_settings` string holds ImGui's INI data at the start of recording. Replay loads it
+Recording uses the local ImGui layout unless the configuration supplies `initial_imgui_settings`.
+The session stores the initial INI data in that field, along with the panel visibility in `show_diagnostic_window`.
+Replay loads the layout
 before the first frame so clicks land on the same controls. It neither reads nor writes the local `imgui.ini`.
 Without this field, replay starts with the application's default layout.
 
 Events are pinned to the frame on which they arrived rather than wall-clock time. Consecutive cursor movements in
-one frame collapse to their final position.
+one frame collapse to their final position. The exit frame counts rendered frames and allows at least one
+frame after the final input so its effect remains visible.
 
 Ordinary recordings preserve each measured frame duration in `clock: {"mode": "recorded", "frame_durations_ns": [...]}`.
 Replay uses those durations for application delta time and accumulates them for logical frame timestamps.
@@ -134,10 +175,10 @@ recordings without it use the application duration for ImGui. Recorded durations
 they do not impose wall-clock delays. Visible replay uses the application's configured target FPS, or runs
 unrestricted when no target is set. Hidden and offscreen replay run as fast as possible.
 
-An explicit exit condition is always honoured. If it extends beyond the recorded frames, replay uses the final
-durations until that condition is reached. To continue interactively after the recording, set `presentation` to
-`visible` and omit `exit`. After the final recorded frame, normal live timing, native input, dialogs, and window
-resizing resume. Logical elapsed time continues from the recording's end, and held replay keys and mouse buttons
+If an explicit exit extends beyond the recorded frames, replay uses the final
+durations until that condition is reached. To continue interactively after a measured recording, use
+`--klvk run FILE` with `presentation` set to `visible` and `exit` omitted. After the final recorded frame, normal live
+timing, native input, dialogs, and window resizing resume. Logical elapsed time continues from the recording's end, and held replay keys and mouse buttons
 are released. Input and dialog entries must fall within the recorded frames.
 
 Visible replay displays a shaded `REPLAY - Esc to stop` overlay. Pressing physical Escape cancels replay and
@@ -167,22 +208,21 @@ Applications must use the `Application` dialog methods for these entries to be r
 
 Replay reproduces input, not every source of nondeterminism. Seed random generators, avoid wall-clock reads, and
 control thread scheduling where those influence visible results. Application-specific replay settings belong in the
-opaque `application` object and are available during `Initialize` through `GetDiagnosticApplicationConfig()`.
+opaque `application` object and are available during `Initialize` through `GetRunApplicationConfig()`.
 
 ### Watch a replay
 
-Override a configuration's presentation without editing it:
+The `replay` command opens a visible window by default. Use `--presentation offscreen` for headless playback.
+Exporting video selects offscreen rendering automatically. Replay needs the recorded size, a fixed or recorded
+clock and a frame exit. It rejects `--size`, `--fps`, `--frames` and `--seconds` so event timing and geometry
+stay intact.
 
 ```sh
-yae run klvk_falling_sand_example -- \
-  --klvk-diagnostics /tmp/session.json \
-  --klvk-presentation visible
+yae run klvk_falling_sand_example -- --klvk replay session.json --presentation offscreen --capture first.ppm
 ```
 
-`--klvk-presentation <visible|hidden|offscreen>` requires `--klvk-diagnostics`. Visible replay, including fixed-clock
-replay, respects `Application::SetTargetFramerate`; an unset target imposes no FPS limit. Hidden and offscreen runs
-render as fast as possible. The presentation override preserves any configured exit condition. Hidden and offscreen
-presentation require an exit condition.
+Visible replay respects `Application::SetTargetFramerate`, including for fixed clocks. An unset target imposes
+no FPS limit. Hidden and offscreen runs render as fast as possible.
 
 ## Framebuffer captures
 
@@ -202,18 +242,26 @@ waits for GPU completion and outstanding writes.
 
 ## Video
 
+Checkpoint references omit automatically named video outputs. Use `--video` again to export a fresh copy.
+
+With `--video` alone, klvk chooses a random `replay_<hex>.mp4` beside the recording for `replay`
+or in the executable directory for `run`. If that name is taken, klvk tries another and prints the final path
+when encoding finishes. An explicit `--video FILE.mp4` uses the supplied path, relative to the executable
+directory unless absolute.
+
 `video` records every rendered frame into an MP4 file:
 
 ```json
 {
+  "version": 2,
   "presentation": "offscreen",
-  "framebuffer_size": [1920, 1080],
+  "size": [1920, 1080],
   "clock": {"mode": "fixed", "step_ns": 16666667},
   "video": {
     "path": "captures/run.mp4",
-    "encoding": "h264",
-    "encoding_device": "cpu",
-    "compression_level": 3,
+    "codec": "h264",
+    "device": "cpu",
+    "compression": 3,
     "include_ui": true,
     "log_ffmpeg": false
   },
@@ -222,11 +270,13 @@ waits for GPU completion and outstanding writes.
 ```
 
 Video requires offscreen presentation, a fixed clock, and even framebuffer dimensions. The clock supplies its frame
-rate and exact timebase. `encoding` is `av1` (default), `h264`, or `mpeg4`; `encoding_device` is `cpu` (default) or
-`gpu`. MPEG-4 supports CPU only. GPU AV1 and H.264 select FFmpeg's NVIDIA encoders and fail clearly if the hardware or
+rate and exact timebase. `codec` is `av1` (default), `h264`, or `mpeg4`; `device` is `cpu` (default) or
+`gpu`. Applications can pass `VideoEncodingDevice::Gpu` to `RunWithArguments` or `ParseRunArguments`
+to default to GPU encoding for AV1 and H.264. An explicit `--device` takes precedence over `video.device`,
+which takes precedence over the application default. MPEG-4 supports CPU only. GPU AV1 and H.264 select FFmpeg's NVIDIA encoders and fail clearly if the hardware or
 encoder is unavailable.
 
-`compression_level` ranges from 0 through 10 and defaults to 3. Higher values mean stronger compression and lower
+`compression` ranges from 0 through 10 and defaults to 3. Higher values mean stronger compression and lower
 quality. Level 0 is lossless for AV1 and H.264; MPEG-4 uses its highest-quality quantizer because it has no lossless
 mode. CPU AV1 selects `libaom-av1` and falls back to `librav1e`; CPU H.264 uses `libx264`.
 
@@ -241,7 +291,9 @@ visible output diverges without storing an image for every frame.
 
 ```json
 {
-  "framebuffer_size": [800, 600],
+  "version": 2,
+  "presentation": "offscreen",
+  "size": [800, 600],
   "clock": {"mode": "fixed", "step_ns": 16666667},
   "checkpoints": {"every_frames": 10, "include_ui": false},
   "exit": {"frame": 120}
@@ -249,13 +301,13 @@ visible output diverges without storing an image for every frame.
 ```
 
 Checkpoints require an explicit framebuffer size and frame-based exit. UI is excluded by default. Bless a file with
-the expected hashes, then run it normally:
+the expected hashes, then run it normally. The output contains a `checkpoints.hashes` array of
+`{"frame": 10, "hash": 1234}` entries. For example, save the configuration above as `/tmp/run.json` and run
 
 ```sh
 yae run klvk_geometry_shader_example -- \
-  --klvk-diagnostics run.json \
-  --klvk-write-checkpoints blessed.json
-yae run klvk_geometry_shader_example -- --klvk-diagnostics blessed.json
+  --klvk run /tmp/run.json --write-checkpoints blessed.json
+yae run klvk_geometry_shader_example -- --klvk run blessed.json
 ```
 
 A mismatch produces a non-zero exit and reports the first divergent frame, expected hash, and actual hash. A hash
@@ -265,15 +317,17 @@ it as useful coverage.
 
 ## Exit behavior
 
-Visible runs may omit `exit` with a fixed or recorded clock. A fixed clock keeps its step until you close the
-window. When recording input, close the window to finish and save the recording. Escape switches to live timing.
-A recorded clock resumes live operation after the last recorded frame. Hidden and offscreen runs require `exit`.
+Hidden and offscreen runs require `exit`. Visible runs can end manually. A visible fixed clock keeps its step
+until you close the window or cancel replay. A visible recorded clock without an exit resumes live operation
+after the last recorded frame.
 
-When present, `exit` contains exactly one of `frame`, `time_ns`, `time_seconds`, or `after_last_capture`. The last
-form waits for all requested captures to be submitted. Before `RunWithArguments` returns, klvk finishes framebuffer
-writes and video encoding.
+A frame exit requires frame triggers for all input and captures. A time exit requires time triggers. Each
+trigger must fall at or before the exit. Use `after_last_capture` to finish when all captures have been submitted.
 
-Applications that display progress can query a frame-based endpoint with `GetDiagnosticExitFrame`. It is empty for
+When present, `exit` contains exactly one of `frame`, `time_ns`, `time_seconds`, or `after_last_capture`.
+Before `RunWithArguments` returns, klvk finishes framebuffer writes and video encoding.
+
+Applications that display progress can query a frame-based endpoint with `GetRunExitFrame`. It is empty for
 ordinary runs and for diagnostic runs without a frame exit.
 
 ## Profiling
@@ -281,7 +335,8 @@ ordinary runs and for diagnostic runs without a frame exit.
 Ordinary interactive applications contain a collapsed `klvk Diagnostics` ImGui window. It can start Linux `perf` on
 the current process, pause and resume recording, stop it, and export the result to the Linux perf text format accepted
 by [Speedscope](https://www.speedscope.app). Recordings store the panel's visibility in `show_diagnostic_window`.
-Replay restores the panel with profiling controls disabled. The field defaults to `false` for diagnostic runs.
+Replay restores the panel with profiling controls disabled. Recording defaults to showing the panel,
+while `run` defaults to hiding it.
 
 Profiles are stored under `perf-recordings/klvk-profile-<process-id>` next to `content`, with a numeric suffix when the
 directory already exists. `perf` must be installed and permitted to profile the process.

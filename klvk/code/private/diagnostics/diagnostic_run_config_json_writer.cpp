@@ -8,7 +8,7 @@
 namespace klvk
 {
 
-void DiagnosticRunConfigJson::WriteTrigger(
+void RunConfigJson::WriteTrigger(
     nlohmann::json& object,
     const std::optional<u64>& frame,
     const std::optional<u64>& time_ns)
@@ -18,40 +18,40 @@ void DiagnosticRunConfigJson::WriteTrigger(
         object["frame"] = *frame;
         return;
     }
-    ErrorHandling::Ensure(time_ns.has_value(), "Diagnostic entry has no trigger to serialize");
+    ErrorHandling::Ensure(time_ns.has_value(), "Scheduled entry has no trigger to serialize");
     object["time_ns"] = *time_ns;
 }
 
-nlohmann::json DiagnosticRunConfigJson::WriteInputEvent(const DiagnosticInputEvent& event)
+nlohmann::json RunConfigJson::WriteInputEvent(const InputEvent& event)
 {
     nlohmann::json result = nlohmann::json::object();
     std::visit(
         edt::Overload{
-            [&](const DiagnosticMouseMoveInput& value)
+            [&](const MouseMoveInput& value)
             {
                 result["type"] = "mouse_move";
                 result["position"] = {value.position.x(), value.position.y()};
             },
-            [&](const DiagnosticMouseButtonInput& value)
+            [&](const MouseButtonInput& value)
             {
                 result["type"] = "mouse_button";
                 result["button"] = JsonReader::NameOf(kMouseButtonNames, value.button);
                 result["action"] = JsonReader::NameOf(kActionNames, value.action);
             },
-            [&](const DiagnosticMouseScrollInput& value)
+            [&](const MouseScrollInput& value)
             {
                 result["type"] = "mouse_scroll";
                 result["offset"] = {value.offset.x(), value.offset.y()};
             },
-            [&](const DiagnosticKeyInput& value)
+            [&](const KeyInput& value)
             {
                 const std::optional<std::string_view> name = KeyToName(value.key);
-                ErrorHandling::Ensure(name.has_value(), "Recorded key has no diagnostic configuration name");
+                ErrorHandling::Ensure(name.has_value(), "Recorded key has no run configuration name");
                 result["type"] = "key";
                 result["key"] = *name;
                 result["action"] = JsonReader::NameOf(kActionNames, value.action);
             },
-            [&](const DiagnosticTextInput& value)
+            [&](const TextInput& value)
             {
                 result["type"] = "text";
                 result["codepoint"] = value.codepoint;
@@ -60,14 +60,14 @@ nlohmann::json DiagnosticRunConfigJson::WriteInputEvent(const DiagnosticInputEve
     return result;
 }
 
-nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
+nlohmann::json RunConfigJson::Write(const RunConfig& config)
 {
     nlohmann::json result = nlohmann::json::object();
-    result["version"] = DiagnosticRunConfig::kVersion;
+    result["version"] = RunConfig::kVersion;
     result["presentation"] = JsonReader::NameOf(kPresentationNames, config.presentation);
     if (config.framebuffer_size.has_value())
     {
-        result["framebuffer_size"] = {config.framebuffer_size->x(), config.framebuffer_size->y()};
+        result["size"] = {config.framebuffer_size->x(), config.framebuffer_size->y()};
     }
     result["show_diagnostic_window"] = config.show_diagnostic_window;
     if (!config.initial_imgui_settings.empty()) result["initial_imgui_settings"] = config.initial_imgui_settings;
@@ -91,7 +91,7 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     if (!config.input.empty())
     {
         nlohmann::json input = nlohmann::json::array();
-        for (const DiagnosticInputConfig& entry : config.input)
+        for (const InputConfig& entry : config.input)
         {
             nlohmann::json value = WriteInputEvent(entry.event);
             WriteTrigger(value, entry.frame, entry.time_ns);
@@ -103,7 +103,7 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     if (!config.captures.empty())
     {
         nlohmann::json captures = nlohmann::json::array();
-        for (const DiagnosticCaptureConfig& capture : config.captures)
+        for (const CaptureConfig& capture : config.captures)
         {
             nlohmann::json value = nlohmann::json::object();
             WriteTrigger(value, capture.frame, capture.time_ns);
@@ -117,7 +117,7 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     if (!config.dialogs.empty())
     {
         nlohmann::json dialogs = nlohmann::json::array();
-        for (const DiagnosticDialogConfig& dialog : config.dialogs)
+        for (const DialogConfig& dialog : config.dialogs)
         {
             nlohmann::json value = nlohmann::json::object();
             value["frame"] = dialog.frame;
@@ -131,9 +131,9 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     {
         result["video"] = {
             {"path", config.video->path.generic_string()},
-            {"encoding", JsonReader::NameOf(kEncodingNames, config.video->encoding)},
-            {"encoding_device", JsonReader::NameOf(kEncodingDeviceNames, config.video->encoding_device)},
-            {"compression_level", config.video->compression_level},
+            {"codec", JsonReader::NameOf(kEncodingNames, config.video->encoding)},
+            {"device", JsonReader::NameOf(kEncodingDeviceNames, config.video->encoding_device)},
+            {"compression", config.video->compression_level},
             {"include_ui", config.video->include_ui},
             {"log_ffmpeg", config.video->log_ffmpeg}};
     }
@@ -141,7 +141,7 @@ nlohmann::json DiagnosticRunConfigJson::Write(const DiagnosticRunConfig& config)
     if (config.checkpoints.has_value())
     {
         nlohmann::json hashes = nlohmann::json::array();
-        for (const DiagnosticCheckpoint& checkpoint : config.checkpoints->expected)
+        for (const Checkpoint& checkpoint : config.checkpoints->expected)
         {
             hashes.push_back({{"frame", checkpoint.frame}, {"hash", checkpoint.hash}});
         }

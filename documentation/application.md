@@ -16,8 +16,37 @@ Override only the stages an application needs and call the corresponding base im
 | `PostTick` | Finish UI and frame recording. |
 | `MainLoop` | Drive frames until `WantsToClose`; rarely overridden. |
 
-`RunWithArguments` parses klvk's diagnostic options and delegates to the normal run path. A derived `Run` can customize
-startup, but most applications only override `Initialize` and `Tick`.
+`RunWithArguments(argc, argv)` accepts [klvk commands](diagnostics.md) and rejects unhandled application arguments.
+Help and validation run before graphics initialization. A derived `Run` can customize startup, but most applications
+only override `Initialize` and `Tick`.
+
+## Application arguments
+
+Register application options with a function that takes a `clip::Command&`. klvk adds its own namespace
+and parses both groups once. Bare `--help` lists both groups, while `--klvk --help` lists engine commands.
+
+```cpp
+void ConfigureOptions(clip::Command& app)
+{
+    app.Option("--preset", "FILE", "Load a simulation preset.");
+}
+```
+
+In the entry point, include `<klvk/run_config.hpp>` and read the parsed application options before startup.
+
+```cpp
+auto args = klvk::ParseRunArguments(argc, argv, ConfigureOptions);
+if (args.help.empty())
+{
+    if (auto preset = args.application_arguments.Get("--preset")) app.SetPreset(*preset);
+}
+app.RunWithArguments(std::move(args));
+```
+
+Here the application supplies `SetPreset`. The resolved `args.config` is an optional `klvk::RunConfig`.
+During initialization, `GetRunApplicationConfig()` exposes its application JSON object and `GetRunExitFrame()`
+returns the optional frame limit. To read or serialize a configuration independently, use
+`klvk::LoadRunConfig(path, executable_directory)` and `klvk::RunConfigToJson(config)`.
 
 ## Recording a frame
 

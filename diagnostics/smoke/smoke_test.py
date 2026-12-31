@@ -100,7 +100,7 @@ def prepare_config(source: Path, destination: Path, capture_directory: Path) -> 
     config = load_json(source)
     captures = config.get("captures")
     if not isinstance(captures, list) or not captures:
-        raise SmokeTestError(f"Diagnostic config '{source}' must contain captures")
+        raise SmokeTestError(f"Run config '{source}' must contain captures")
 
     filenames: list[str] = []
     for index, capture in enumerate(captures):
@@ -158,7 +158,8 @@ def capture(args: argparse.Namespace) -> None:
                 "run",
                 case["target"],
                 "--",
-                "--klvk-diagnostics",
+                "--klvk",
+                "run",
                 str(generated_config),
             ],
             cwd=project_directory,
@@ -260,7 +261,7 @@ def validate_capture_manifest(
         config = load_json((suite_directory / case["config"]).resolve())
         captures = config.get("captures")
         if not isinstance(captures, list):
-            raise SmokeTestError(f"Diagnostic config for '{case['name']}' has no captures")
+            raise SmokeTestError(f"Run config for '{case['name']}' has no captures")
         expected.append(
             (
                 case["name"],
@@ -295,7 +296,7 @@ def compare(args: argparse.Namespace) -> None:
         config = load_json((suite_directory / case["config"]).resolve())
         captures = config.get("captures")
         if not isinstance(captures, list):
-            raise SmokeTestError(f"Diagnostic config for '{case['name']}' has no captures")
+            raise SmokeTestError(f"Run config for '{case['name']}' has no captures")
         for capture_config in captures:
             filename = Path(capture_config["path"]).name
             comparison = compare_images(

@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
+#include "klvk/run_config.hpp"
 
 namespace klvk
 {
@@ -15,7 +15,7 @@ class DiagnosticVideoEncoder;
 class DiagnosticVideoRecorder
 {
 public:
-    explicit DiagnosticVideoRecorder(const DiagnosticRunConfig& config);
+    explicit DiagnosticVideoRecorder(const RunConfig& config);
     ~DiagnosticVideoRecorder();
 
     DiagnosticVideoRecorder(const DiagnosticVideoRecorder&) = delete;

@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "klvk/diagnostics/diagnostic_run_config.hpp"
+#include "klvk/run_config.hpp"
 #include "klvk/vulkan/gpu_buffer.hpp"
 
 namespace klvk
@@ -18,9 +18,7 @@ class DiagnosticVideoRecorder;
 class DiagnosticFramebufferReadback
 {
 public:
-    DiagnosticFramebufferReadback(
-        size_t frames_in_flight,
-        const std::optional<DiagnosticCheckpointConfig>& checkpoints);
+    DiagnosticFramebufferReadback(size_t frames_in_flight, const std::optional<CheckpointConfig>& checkpoints);
 
     bool Record(
         DeviceContext& context,
@@ -37,8 +35,8 @@ public:
     void ProcessCompletedFrame(size_t frame_in_flight, DiagnosticVideoRecorder& video);
     void ProcessAllCompleted(DiagnosticVideoRecorder& video);
 
-    [[nodiscard]] const std::vector<DiagnosticCheckpoint>& GetCheckpoints() const noexcept { return checkpoints_; }
-    [[nodiscard]] std::optional<DiagnosticCheckpoint> GetFirstDivergence() const noexcept { return first_divergence_; }
+    [[nodiscard]] const std::vector<Checkpoint>& GetCheckpoints() const noexcept { return checkpoints_; }
+    [[nodiscard]] std::optional<Checkpoint> GetFirstDivergence() const noexcept { return first_divergence_; }
     void EnsureComplete() const;
 
 private:
@@ -65,9 +63,9 @@ private:
     void RecordCheckpoint(u64 frame, std::span<const std::byte> pixels);
 
     std::vector<std::vector<PendingReadback>> pending_;
-    std::vector<DiagnosticCheckpoint> checkpoints_;
-    std::vector<DiagnosticCheckpoint> expected_checkpoints_;
-    std::optional<DiagnosticCheckpoint> first_divergence_;
+    std::vector<Checkpoint> checkpoints_;
+    std::vector<Checkpoint> expected_checkpoints_;
+    std::optional<Checkpoint> first_divergence_;
     u64 next_submission_sequence_ = 0;
 };
 
