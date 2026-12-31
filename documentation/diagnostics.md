@@ -100,7 +100,7 @@ product of frame and step. Serialization writes the exact nanosecond step.
 
 Time-triggered work occurs on the first rendered frame whose logical time reaches the deadline. Capture, checkpoint,
 input, and exit scheduling use a diagnostic `TimerManager` separate from the application's manager, so application
-catch-up work cannot delay diagnostic triggers. A fixed clock also controls ImGui time, and replay uses the
+catch-up work cannot delay diagnostic triggers. A fixed clock also controls Kiki time, and replay uses the
 initial layout stored in the configuration.
 
 ## Input replay
@@ -118,6 +118,7 @@ first movement start at the recorded position without emitting a synthetic movem
 | `mouse_scroll` | `offset: [x, y]` |
 | `key` | `key`, `action` |
 | `text` | `codepoint` (integer Unicode scalar value) |
+| `focus_lost` | No additional fields. Clears UI focus and cancels active interactions. |
 
 Text events carry characters separately from physical keys, preserving keyboard layout and Unicode typing.
 For example, `{"frame": 2, "type": "text", "codepoint": 233}` enters `é` into a focused text widget.
@@ -130,8 +131,13 @@ Key names are lowercase. They include `a` through `z`, `0` through `9`, `f1` thr
 `keypad_` names, and side-specific modifiers such as `left_ctrl` and `right_shift`.
 
 Replay input is dispatched before the target frame's application tick. Real mouse and keyboard events are dropped
-while configured input is replayed, although ImGui's own GLFW callbacks can still observe a real cursor in visible or
-hidden mode. Keep the pointer away from a visible replay if UI hover affects application state.
+during playback. Visible replay reserves physical Escape for cancellation. A recorded Escape key event
+still reaches the application and its widgets.
+
+During playback, Kiki uses a private clipboard that starts empty. Copy and paste work within the
+replay. The desktop clipboard is never read or changed by these actions. Live clipboard access
+resumes with native input. Recordings omit desktop clipboard contents, so use `text` events when
+a scripted run needs to enter text from outside the application.
 
 ## Record a session
 
@@ -157,26 +163,23 @@ The file stores offscreen presentation, the framebuffer size, measured or fixed 
 and a frame-based exit. File-dialog answers obtained through `Application::OpenFileDialog` and
 `SaveFileDialog` are recorded too. Add `captures` or `checkpoints` to derive output from the replay.
 
-Recording uses the local ImGui layout unless the configuration supplies `initial_imgui_settings`.
-The session stores the initial INI data in that field, along with the panel visibility in `show_diagnostic_window`.
-Replay loads the layout
-before the first frame so clicks land on the same controls. It neither reads nor writes the local `imgui.ini`.
-Without this field, replay starts with the application's default layout.
+The recording stores the starting [Kiki](kiki.md) layout in `initial_kiki_settings` and the diagnostic
+panel visibility in `show_diagnostic_window`. Replay restores the layout before the first frame. Without
+saved settings, scripted runs use the application's default layout. Recordings containing
+`initial_imgui_settings` or `clock.imgui_frame_durations_seconds` are rejected. Record those sessions
+again because pointer events depend on the original widget positions.
 
 Events are pinned to the frame on which they arrived rather than wall-clock time. Consecutive cursor movements in
 one frame collapse to their final position. The exit frame counts rendered frames and allows at least one
 frame after the final input so its effect remains visible.
 
 Ordinary recordings preserve each measured frame duration in `clock: {"mode": "recorded", "frame_durations_ns": [...]}`.
-Replay uses those durations for application delta time and accumulates them for logical frame timestamps.
-The optional `clock.imgui_frame_durations_seconds` array preserves the separate ImGui delta time, including delays
-while waiting for a frame to become available. It contains one positive finite float duration per application frame;
-recordings without it use the application duration for ImGui. Recorded durations advance the internal clock;
-they do not impose wall-clock delays. Visible replay uses the application's configured target FPS, or runs
+Both the application and Kiki use these durations. They advance logical time without introducing wall-clock delays.
+Visible replay uses the application's configured target FPS, or runs
 unrestricted when no target is set. Hidden and offscreen replay run as fast as possible.
 
 If an explicit exit extends beyond the recorded frames, replay uses the final
-durations until that condition is reached. To continue interactively after a measured recording, use
+duration until that condition is reached. To continue interactively after a measured recording, use
 `--klvk run FILE` with `presentation` set to `visible` and `exit` omitted. After the final recorded frame, normal live
 timing, native input, dialogs, and window resizing resume. Logical elapsed time continues from the recording's end, and held replay keys and mouse buttons
 are released. Input and dialog entries must fall within the recorded frames.
@@ -342,7 +345,7 @@ ordinary runs and for diagnostic runs without a frame exit.
 
 ## Profiling
 
-Ordinary interactive applications contain a collapsed `klvk Diagnostics` ImGui window. It can start Linux `perf` on
+Ordinary interactive applications contain a collapsed `klvk Diagnostics` window. It can start Linux `perf` on
 the current process, pause and resume recording, stop it, and export the result to the Linux perf text format accepted
 by [Speedscope](https://www.speedscope.app). Recordings store the panel's visibility in `show_diagnostic_window`.
 Replay restores the panel with profiling controls disabled. Recording defaults to showing the panel,

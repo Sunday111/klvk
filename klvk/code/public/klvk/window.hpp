@@ -85,6 +85,7 @@ private:
     void EnableReplayControls() noexcept { replay_controls_enabled_ = true; }
     [[nodiscard]] bool ReplayStopRequested() const noexcept { return replay_stop_requested_; }
     [[nodiscard]] bool ConsumeReplayControl(Key key, InputAction action);
+    void SeedCursor(std::optional<Vec2f> position);
     void RefreshCursorPosition();
     [[nodiscard]] bool IsPlatformInputEnabled() const noexcept;
     static u32 MakeWindowId();
@@ -92,6 +93,7 @@ private:
     void Create();
     void Destroy();
     void OnResize(int width, int height);
+    void OnFocusLost();
     void OnMouseMove(Vec2f new_cursor);
     void OnMouseButton(MouseButton button, InputAction action);
     void OnMouseScroll([[maybe_unused]] float dx, float dy);

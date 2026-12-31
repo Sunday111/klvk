@@ -1,20 +1,22 @@
 #include "klvk/ui/transform_widget.hpp"
 
-#include <imgui.h>
+#include <kiki/ui.hpp>
 
 #include "klvk/ui/simple_type_widget.hpp"
 
 namespace klvk
 {
 
-void TransformWidget(edt::Transform& transform)
+void TransformWidget(kiki::Context& ui, edt::Transform& transform)
 {
-    if (!ImGui::CollapsingHeader("Transform")) return;
+    if (!ui.Header("Transform")) return;
+    ui.PushId("Transform");
 
-    SimpleTypeWidget("translation", transform.translation);
-    SimpleTypeWidget("yaw", transform.rotation.yaw);
-    SimpleTypeWidget("pitch", transform.rotation.pitch);
-    SimpleTypeWidget("roll", transform.rotation.roll);
-    SimpleTypeWidget("scale", transform.scale);
+    SimpleTypeWidget(ui, "translation", transform.translation);
+    SimpleTypeWidget(ui, "yaw", transform.rotation.yaw);
+    SimpleTypeWidget(ui, "pitch", transform.rotation.pitch);
+    SimpleTypeWidget(ui, "roll", transform.rotation.roll);
+    SimpleTypeWidget(ui, "scale", transform.scale);
+    ui.PopId();
 }
 }  // namespace klvk

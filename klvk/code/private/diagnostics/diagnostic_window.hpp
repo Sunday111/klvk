@@ -4,6 +4,11 @@
 #include <memory>
 #include <vector>
 
+namespace kiki
+{
+class Context;
+}
+
 namespace klvk
 {
 
@@ -16,7 +21,7 @@ public:
     DiagnosticWindow(PerfRecorder& perf_recorder, SpeedscopeExporter& speedscope_exporter) noexcept;
     ~DiagnosticWindow();
 
-    void Draw(bool replaying);
+    void Draw(kiki::Context& ui, bool replaying);
 
 private:
     struct ExportJob;

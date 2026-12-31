@@ -1,11 +1,11 @@
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 #include <random>
 
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/ui/imgui_helpers.hpp"
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/gpu_buffer.hpp"
@@ -94,12 +94,12 @@ class GeometryShaderApp : public klvk::Application
     {
         klvk::Application::Tick();
 
-        klvk::ImGuiHelper::SliderGetterSetter(
-            "Border",
-            0.001f,
-            0.3f,
-            [&] { return figure_border_; },
-            [&](float value) { figure_border_ = value; });
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Geometry", {.autosize = true}))
+        {
+            ui.Slider("Border", figure_border_, 0.001f, 0.3f).Apply(figure_border_);
+        }
+        ui.EndWindow();
 
         const float color_width = 0.15f;
         const float spiral_rotation = GetTimeSeconds();

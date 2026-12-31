@@ -1,12 +1,12 @@
 #include "diagnostic_window.hpp"
 
 #include <fmt/format.h>
-#include <imgui.h>
 
+#include <algorithm>
 #include <atomic>
-#include <cfloat>
 #include <exception>
 #include <filesystem>
+#include <kiki/ui.hpp>
 #include <ranges>
 #include <stop_token>
 #include <string>
@@ -41,11 +41,25 @@ namespace
     return "Unknown";
 }
 
-void DrawWrappedText(std::string_view text)
+void DrawWrappedText(kiki::Context& ui, std::string_view text)
 {
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextUnformatted(text.data(), text.data() + text.size());
-    ImGui::PopTextWrapPos();
+    const float width = ui.Available().x();
+    while (!text.empty())
+    {
+        size_t end = 0;
+        float used = 0.f;
+        while (end < text.size() && text[end] != '\n')
+        {
+            size_t next = end + 1;
+            while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xc0) == 0x80) ++next;
+            used += ui.Measure(text.substr(end, next - end)).x();
+            if (end != 0 && used > width) break;
+            end = next;
+        }
+        ui.Text(text.substr(0, end));
+        text.remove_prefix(end);
+        if (text.starts_with('\n')) text.remove_prefix(1);
+    }
 }
 
 [[nodiscard]] std::filesystem::path SpeedscopePath(const PerfRecorder::Capture& capture)
@@ -123,51 +137,51 @@ DiagnosticWindow::ExportJob* DiagnosticWindow::FindExport(const std::filesystem:
     return nullptr;
 }
 
-void DiagnosticWindow::Draw(bool replaying)
+void DiagnosticWindow::Draw(kiki::Context& ui, bool replaying)
 {
     perf_recorder_.Update();
 
-    ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
-    const bool expanded = ImGui::Begin("klvk Diagnostics");
-    if (expanded && ImGui::CollapsingHeader("CPU profiler", ImGuiTreeNodeFlags_DefaultOpen))
+    const edt::Vec2f position{20.f, std::clamp(ui.Size().y() - 60.f, 0.f, 460.f)};
+    const bool expanded = ui.BeginWindow("klvk Diagnostics", {.position = position, .collapsed = true});
+    if (expanded && ui.Header("CPU profiler", true))
     {
-        ImGui::BeginDisabled(replaying);
+        ui.BeginDisabled(replaying);
         if (!perf_recorder_.IsAvailable())
         {
-            ImGui::TextUnformatted(perf_recorder_.GetLastError().c_str());
+            DrawWrappedText(ui, perf_recorder_.GetLastError());
         }
         else
         {
             if (perf_recorder_.IsRecording())
             {
-                ImGui::TextUnformatted("Recording");
-                if (ImGui::Button("Pause")) perf_recorder_.Pause();
-                ImGui::SameLine();
-                if (ImGui::Button("Stop")) perf_recorder_.Stop();
+                ui.Text("Recording");
+                if (ui.Button("Pause")) perf_recorder_.Pause();
+                ui.SameLine();
+                if (ui.Button("Stop")) perf_recorder_.Stop();
             }
             else if (perf_recorder_.IsPaused())
             {
-                ImGui::TextUnformatted("Paused");
-                if (ImGui::Button("Resume")) perf_recorder_.Resume();
-                ImGui::SameLine();
-                if (ImGui::Button("Stop")) perf_recorder_.Stop();
+                ui.Text("Paused");
+                if (ui.Button("Resume")) perf_recorder_.Resume();
+                ui.SameLine();
+                if (ui.Button("Stop")) perf_recorder_.Stop();
             }
             else if (perf_recorder_.IsFinalizing())
             {
-                ImGui::TextUnformatted("Stopping record...");
-                ImGui::BeginDisabled();
-                ImGui::Button("New record");
-                ImGui::EndDisabled();
+                ui.Text("Stopping record...");
+                ui.BeginDisabled();
+                ui.Button("New record");
+                ui.EndDisabled();
             }
-            else if (ImGui::Button("New record"))
+            else if (ui.Button("New record"))
             {
                 (void)perf_recorder_.Start();
             }
 
-            ImGui::TextUnformatted("Output directory:");
+            ui.Text("Output directory:");
             const std::string output = perf_recorder_.GetOutputDirectory().string();
-            DrawWrappedText(output);
-            if (ImGui::Button("Copy output path")) ImGui::SetClipboardText(output.c_str());
+            DrawWrappedText(ui, output);
+            if (ui.Button("Copy output path")) ui.SetClipboard(output);
 
             bool export_running = false;
             for (const std::unique_ptr<ExportJob>& job : export_jobs_)
@@ -178,79 +192,79 @@ void DiagnosticWindow::Draw(bool replaying)
             const std::span captures = perf_recorder_.GetCaptures();
             if (!captures.empty())
             {
-                ImGui::Separator();
+                ui.Separator();
                 for (const PerfRecorder::Capture& capture : captures)
                 {
-                    ImGui::PushID(static_cast<const void*>(&capture));
+                    ui.PushId(capture.number);
                     const std::string summary =
                         fmt::format("Record {}: {}", capture.number, CaptureStateName(capture.state));
-                    ImGui::TextUnformatted(summary.c_str());
+                    ui.Text(summary);
                     if (capture.state == PerfRecorder::CaptureState::Captured)
                     {
                         ExportJob* const export_job = FindExport(capture.data_path);
                         if (export_job == nullptr)
                         {
-                            ImGui::BeginDisabled(export_running || !speedscope_exporter_.IsAvailable());
-                            if (ImGui::Button("Export to Speedscope"))
+                            ui.BeginDisabled(export_running || !speedscope_exporter_.IsAvailable());
+                            if (ui.Button("Export to Speedscope"))
                             {
                                 StartExport(capture.data_path, SpeedscopePath(capture), capture.log_path);
                             }
-                            ImGui::EndDisabled();
+                            ui.EndDisabled();
                             if (!speedscope_exporter_.IsAvailable())
                             {
-                                DrawWrappedText(speedscope_exporter_.GetUnavailableReason());
+                                DrawWrappedText(ui, speedscope_exporter_.GetUnavailableReason());
                             }
                         }
                         else if (!export_job->finished.load(std::memory_order_acquire))
                         {
-                            ImGui::ProgressBar(-static_cast<float>(ImGui::GetTime()), {-FLT_MIN, 0.f}, "Exporting...");
-                            if (ImGui::Button("Cancel export")) export_job->worker.request_stop();
+                            ui.Progress(-1.f, "Exporting...");
+                            if (ui.Button("Cancel export")) export_job->worker.request_stop();
                         }
                         else if (export_job->result.state == SpeedscopeExporter::ResultState::Complete)
                         {
-                            ImGui::TextUnformatted("Export complete");
-                            if (ImGui::Button("Copy Speedscope path"))
+                            ui.Text("Export complete");
+                            if (ui.Button("Copy Speedscope path"))
                             {
                                 const std::string path = export_job->output_path.string();
-                                ImGui::SetClipboardText(path.c_str());
+                                ui.SetClipboard(path);
                             }
                         }
                         else if (export_job->result.state == SpeedscopeExporter::ResultState::Empty)
                         {
-                            ImGui::TextUnformatted("No samples to export");
+                            ui.Text("No samples to export");
                         }
                         else
                         {
                             if (export_job->result.state == SpeedscopeExporter::ResultState::Cancelled)
                             {
-                                ImGui::TextUnformatted("Export cancelled");
+                                ui.Text("Export cancelled");
                             }
                             else
                             {
-                                DrawWrappedText(export_job->result.error);
+                                DrawWrappedText(ui, export_job->result.error);
                             }
-                            ImGui::BeginDisabled(export_running);
-                            if (ImGui::Button("Retry export"))
+                            ui.BeginDisabled(export_running);
+                            if (ui.Button("Retry export"))
                             {
                                 StartExport(capture.data_path, SpeedscopePath(capture), capture.log_path);
                             }
-                            ImGui::EndDisabled();
+                            ui.EndDisabled();
                         }
                     }
-                    if (!capture.error.empty()) DrawWrappedText(capture.error);
-                    ImGui::PopID();
+                    if (!capture.error.empty()) DrawWrappedText(ui, capture.error);
+                    ui.PopId();
                 }
             }
 
             if (!perf_recorder_.GetLastError().empty())
             {
-                ImGui::Separator();
-                DrawWrappedText(perf_recorder_.GetLastError());
+                ui.Separator();
+                DrawWrappedText(ui, perf_recorder_.GetLastError());
             }
         }
-        ImGui::EndDisabled();
+        ui.EndDisabled();
     }
-    ImGui::End();
+    ui.EndWindow();
 }
 
 }  // namespace klvk

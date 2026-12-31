@@ -13,7 +13,7 @@
 #include "klvk/events/keyboard_events.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/text/glyph_atlas.hpp"
-#include "klvk/ui/imgui_texture_viewer.hpp"
+#include "klvk/ui/texture_viewer.hpp"
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/gpu_buffer.hpp"
@@ -141,10 +141,12 @@ class TextApp : public klvk::Application
         const klvk::GlyphAtlas& atlas = AtlasForCurrentSize();
         const klvk::Texture& texture = atlas.GetTexture();
         atlas_viewer_.Draw(
-            GetDeviceContext(),
+            *this,
             texture.GetView(),
             texture.GetSize(),
-            fmt::format("{} px glyphs", atlas.GetPixelSize()));
+            fmt::format("{} px glyphs", atlas.GetPixelSize()),
+            nullptr,
+            klvk::TextureChannels::Red);
     }
 
     // Only the line being displayed is cleared. The size's atlas keeps whatever it
@@ -154,12 +156,6 @@ class TextApp : public klvk::Application
     {
         size_index_ = index % kPixelSizes.size();
         text_.clear();
-
-        const klvk::Texture& texture = AtlasForCurrentSize().GetTexture();
-        for (size_t frame = 0; frame != kFramesInFlight; ++frame)
-        {
-            descriptor_sets_.WriteImage(frame, 0, texture.GetView(), texture.GetSampler());
-        }
     }
 
     // Picks a character and, when the atlas has never seen it, packs it now. That
@@ -244,6 +240,12 @@ class TextApp : public klvk::Application
         if (vertices.empty()) return;
 
         const size_t frame_index = GetFrameInFlightIndex();
+        const auto& texture = AtlasForCurrentSize().GetTexture();
+        if (bound_atlases_[frame_index] != texture.GetView())
+        {
+            descriptor_sets_.WriteImage(frame_index, 0, texture.GetView(), texture.GetSampler());
+            bound_atlases_[frame_index] = texture.GetView();
+        }
         const size_t bytes = vertices.size() * sizeof(GlyphVertex);
         EnsureVertexCapacity(frame_index, bytes);
         vertex_buffers_[frame_index].Write(std::as_bytes(std::span{vertices}), 0);
@@ -297,9 +299,10 @@ public:
 private:
     std::unique_ptr<klvk::FontFace> font_;
     std::array<std::unique_ptr<klvk::GlyphAtlas>, kPixelSizes.size()> atlases_;
-    klvk::ImGuiTextureViewer atlas_viewer_{"Glyph atlas"};
+    klvk::TextureViewer atlas_viewer_{"Glyph atlas"};
     std::unique_ptr<klvk::events::IEventListener> key_listener_;
     klvk::events::EventSubscription key_subscription_;
+    std::array<vk::ImageView, kFramesInFlight> bound_atlases_{};
     klvk::DescriptorSets descriptor_sets_;
     klvk::PipelineLayout pipeline_layout_;
     vk::UniquePipeline pipeline_;

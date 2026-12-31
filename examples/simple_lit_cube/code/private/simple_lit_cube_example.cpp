@@ -1,6 +1,5 @@
-#include <imgui.h>
-
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 
 #include "edt/math/transform.hpp"
 #include "klvk/application.hpp"
@@ -187,19 +186,20 @@ class SimpleLitCubeApp : public klvk::Application
             command_buffer.drawIndexed(index_count_, 1, 0, 0, 0);
         }
 
-        if (ImGui::Begin("Settings"))
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Settings"))
         {
-            camera_.Widget();
-            ImGui::Separator();
-            klvk::SimpleTypeWidget("move_speed", move_speed_);
+            camera_.Widget(ui);
+            ui.Separator();
+            klvk::SimpleTypeWidget(ui, "move_speed", move_speed_);
         }
-        ImGui::End();
+        ui.EndWindow();
     }
 
     void OnMouseMove(const klvk::events::OnMouseMove& event)
     {
         constexpr float sensitivity = 0.01f;
-        if (GetWindow().HasInputFocus() && GetWindow().IsInInputMode() && !ImGui::GetIO().WantCaptureMouse)
+        if (GetWindow().HasInputFocus() && GetWindow().IsInInputMode() && !GetUi().WantsMouse())
         {
             const auto delta = (event.current - event.previous) * sensitivity;
             const auto [yaw, pitch, roll] = camera_.GetRotation();
@@ -209,16 +209,16 @@ class SimpleLitCubeApp : public klvk::Application
 
     void HandleInput()
     {
-        if (ImGui::GetIO().WantCaptureKeyboard) return;
+        if (GetUi().WantsKeyboard()) return;
         int right = 0;
         int forward = 0;
         int up = 0;
-        if (ImGui::IsKeyDown(ImGuiKey_W)) ++forward;
-        if (ImGui::IsKeyDown(ImGuiKey_S)) --forward;
-        if (ImGui::IsKeyDown(ImGuiKey_D)) ++right;
-        if (ImGui::IsKeyDown(ImGuiKey_A)) --right;
-        if (ImGui::IsKeyDown(ImGuiKey_E)) ++up;
-        if (ImGui::IsKeyDown(ImGuiKey_Q)) --up;
+        if (GetWindow().IsKeyPressed(klvk::Key::W)) ++forward;
+        if (GetWindow().IsKeyPressed(klvk::Key::S)) --forward;
+        if (GetWindow().IsKeyPressed(klvk::Key::D)) ++right;
+        if (GetWindow().IsKeyPressed(klvk::Key::A)) --right;
+        if (GetWindow().IsKeyPressed(klvk::Key::E)) ++up;
+        if (GetWindow().IsKeyPressed(klvk::Key::Q)) --up;
         if (std::abs(right) + std::abs(forward) + std::abs(up) == 0) return;
 
         Vec3f delta = static_cast<float>(forward) * camera_.GetForwardAxis();

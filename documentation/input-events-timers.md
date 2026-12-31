@@ -22,10 +22,13 @@ Window callbacks emit these event types from `klvk::events`:
 | `OnMouseScroll` | Two-dimensional scroll offset. |
 | `OnMouseButton` | Button and action. |
 | `OnKey` | Key and action. |
+| `OnTextInput` | Unicode code point entered through the active keyboard layout. |
+| `OnFocusLost` | The window lost focus during live input or replay. |
 | `OnApplicationQuitRequested` | A request for the application loop to stop. |
 
 Mouse positions, `Window::GetSize`, and resize events use framebuffer pixels. Native window coordinates are converted
-at the platform boundary on scaled displays.
+at the platform boundary on scaled displays. When an application shares input with [Kiki](kiki.md), check
+`GetUi().WantsMouse()` and `GetUi().WantsKeyboard()` before applying input to camera or game controls.
 
 ## Subscribe with functions
 

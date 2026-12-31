@@ -6,8 +6,6 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_clock.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_pacing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_frame_pacing.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_imgui.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application_imgui.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/camera/camera_3d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_events.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/diagnostic_framebuffer_readback.cpp
@@ -39,6 +37,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/events/event_manager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/filesystem/filesystem.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/json/json_reader.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/kiki/renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/mesh/procedural_mesh_generator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/file_dialog_desktop_helper.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/glfw/glfw_state.cpp
@@ -71,9 +70,8 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/texture/procedural_texture_generator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/timing/timer_duration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/timing/timer_manager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/imgui_texture_viewer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/registered_imgui_texture.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/simple_imgui_combo.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/registered_ui_texture.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/texture_viewer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/transform_widget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/ui/type_id_widget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/vulkan/depth_stencil_format.cpp
@@ -107,6 +105,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/float_aliases.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/input.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/integral_aliases.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/kiki/renderer.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/macro/ensure_enum_size.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/mesh/procedural_mesh_generator.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/platform/file_dialog.hpp
@@ -129,15 +128,12 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/text/glyph_atlas.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/texture/procedural_texture_generator.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/timing/timer_manager.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/imgui_enum_combo.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/imgui_helpers.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/imgui_texture_viewer.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/imgui_value_combo.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/registered_imgui_texture.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/simple_imgui_combo.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/registered_ui_texture.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/simple_type_widget.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/texture_viewer.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/transform_widget.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/type_id_widget_minimal.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/ui/value_combo.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/depth_stencil_format.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/descriptor_sets.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/vulkan/device_context.hpp
@@ -166,7 +162,7 @@ target_link_libraries(klvk PUBLIC ass
                                   nlohmann_json
                                   VulkanHpp
                                   VulkanMemoryAllocator
-                                  imgui_vulkan)
+                                  kiki)
 target_link_libraries(klvk PRIVATE glfw
                                    spdlog::spdlog
                                    slang::slang

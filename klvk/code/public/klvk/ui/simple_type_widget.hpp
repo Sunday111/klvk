@@ -8,9 +8,9 @@
 namespace klvk
 {
 template <typename T>
-inline bool SimpleTypeWidget(std::string_view name, T& value)
+inline bool SimpleTypeWidget(kiki::Context& ui, std::string_view name, T& value)
 {
-    return klvk::SimpleTypeWidget(refl::GetTypeInfo<std::remove_const_t<T>>()->GetGuid(), name, &value);
+    return klvk::SimpleTypeWidget(ui, refl::GetTypeInfo<std::remove_const_t<T>>()->GetGuid(), name, &value);
 }
 
 }  // namespace klvk

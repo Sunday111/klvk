@@ -7,7 +7,7 @@
 #include "fractal_diagnostic_config.hpp"
 #include "fractal_settings.hpp"
 #include "klvk/application.hpp"
-#include "klvk/ui/imgui_value_combo.hpp"
+#include "klvk/ui/value_combo.hpp"
 
 namespace klvk::events
 {
@@ -61,7 +61,7 @@ public:
     }
 
     using RendererFactory = std::unique_ptr<FractalRenderer> (*)(klvk::Application& app, size_t iterations);
-    klvk::ImGuiValueCombo<RendererFactory> renderer_combo_{"Renderer"};
+    klvk::ValueCombo<RendererFactory> renderer_combo_{"Renderer"};
 
     // The current renderer's commands are already recorded into this frame's command
     // buffer when the combo changes, so the swap is deferred to the next frame.

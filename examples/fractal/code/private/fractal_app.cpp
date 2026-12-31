@@ -1,10 +1,10 @@
 #include "fractal_app.hpp"
 
 #include <cmath>
+#include <kiki/ui.hpp>
 #include <numbers>
 
 #include "clipboard.hpp"
-#include "imgui.h"
 #include "interpolation_widget.hpp"
 #include "klvk/events/event_listener_method.hpp"
 #include "klvk/events/event_manager.hpp"
@@ -92,14 +92,14 @@ void FractalApp::Initialize()
 
 void FractalApp::HandleInput()
 {
-    if (!ImGui::GetIO().WantCaptureKeyboard)
+    if (!GetUi().WantsKeyboard())
     {
         int right = 0;
         int up = 0;
-        if (ImGui::IsKeyDown(ImGuiKey_W)) up += 1;
-        if (ImGui::IsKeyDown(ImGuiKey_S)) up -= 1;
-        if (ImGui::IsKeyDown(ImGuiKey_D)) right += 1;
-        if (ImGui::IsKeyDown(ImGuiKey_A)) right -= 1;
+        if (GetWindow().IsKeyPressed(klvk::Key::W)) up += 1;
+        if (GetWindow().IsKeyPressed(klvk::Key::S)) up -= 1;
+        if (GetWindow().IsKeyPressed(klvk::Key::D)) right += 1;
+        if (GetWindow().IsKeyPressed(klvk::Key::A)) right -= 1;
         if (std::abs(right) + std::abs(up))
         {
             edt::Vec2f delta{};
@@ -166,25 +166,25 @@ void FractalApp::Tick()
         interpolation_widget_->Render(GetCurrentCommandBuffer(), widget_viewport, settings_);
     }
 
-    if (ImGui::Begin("Settings"))
+    auto& ui = GetUi();
+    if (ui.BeginWindow("Settings"))
     {
-        if (renderer_combo_.Draw())
+        if (renderer_combo_.Draw(ui))
         {
             pending_renderer_factory_ = renderer_combo_.GetSelectedItem();
         }
 
-        screenshot = ImGui::Button("Screenshot to clipboard");
-        ImGui::SameLine();
-        ImGui::Checkbox("With interface", &screenshot_with_ui);
+        screenshot = ui.Button("Screenshot to clipboard");
+        ui.Checkbox("With interface", screenshot_with_ui).Apply(screenshot_with_ui);
 
-        settings_.DrawGUI();
+        settings_.DrawGUI(ui);
     }
-    ImGui::End();
+    ui.EndWindow();
 }
 
 void FractalApp::OnMouseScroll(const klvk::events::OnMouseScroll& event)
 {
-    if (ImGui::GetIO().WantCaptureMouse) return;
+    if (GetUi().WantsMouse()) return;
 
     zoom_power_ += event.value.y();
     settings_.camera.zoom = std::max(std::pow(1.05f, zoom_power_), std::numeric_limits<float>::min());

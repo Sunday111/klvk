@@ -2,7 +2,6 @@
 
 #include <fmt/format.h>
 
-#include <algorithm>
 #include <array>
 #include <limits>
 #include <span>
@@ -10,7 +9,6 @@
 #include <vector>
 
 #include "application_frame_clock.hpp"
-#include "application_imgui.hpp"
 #include "diagnostics/diagnostic_runner.hpp"
 #include "diagnostics/diagnostic_window.hpp"
 #include "diagnostics/input_recorder.hpp"
@@ -23,6 +21,7 @@
 #include "klvk/events/event_manager.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk/kiki/renderer.hpp"
 #include "klvk/platform/os/os.hpp"
 #include "klvk/reflection/register_types.hpp"
 #include "klvk/timing/timer_manager.hpp"
@@ -213,7 +212,9 @@ struct Application::State
 
     bool auto_clear_ = true;
     ApplicationFrameClock frame_clock_;
-    ApplicationImGui imgui_;
+    std::unique_ptr<KikiRenderer> ui_renderer_;
+    kiki::Context ui_;
+    std::optional<std::filesystem::path> layout_path_;
     TimerManager timer_manager_;
 
     State()
@@ -236,23 +237,13 @@ Application::~Application()
     {
         state_->device_context_->WaitIdle();
     }
-    state_->diagnostic_runner_.reset();
-    state_->diagnostic_window_.reset();
-    state_->perf_recorder_.reset();
-    state_->speedscope_exporter_.reset();
-    state_->imgui_.Shutdown(state_->glfw_);
-    if (state_->device_context_)
-    {
-        state_->DestroyFrames();
-        state_->swapchain_ = nullptr;
-        state_->render_target_.reset();
-        state_->device_context_.reset();
-    }
+    if (state_->device_context_) state_->DestroyFrames();
 }
 
 void Application::Initialize()
 {
-    state_->executable_dir_ = os::GetExecutableDir();
+    const auto executable = os::GetExecutablePath();
+    state_->executable_dir_ = executable.parent_path();
 
     InitializeReflectionTypes();
 
@@ -289,6 +280,18 @@ void Application::Initialize()
         else
         {
             state_->window_ = std::make_unique<Window>(*this, window_width, window_height);
+        }
+    }
+    if (state_->run_config_ && !state_->input_record_path_)
+    {
+        const RunConfig& config = *state_->run_config_;
+        state_->replaying_ = state_->replaying_ || !config.input.empty() || !config.dialogs.empty() ||
+                             !config.clock.frame_durations_ns.empty();
+        if (state_->replaying_)
+        {
+            state_->window_->SetPlatformInputEnabled(false);
+            state_->window_->SeedCursor(config.initial_cursor_position);
+            if (config.presentation == Presentation::Visible) state_->window_->EnableReplayControls();
         }
     }
     if (state_->run_config_.has_value() && state_->run_config_->framebuffer_size.has_value())
@@ -345,23 +348,21 @@ void Application::Initialize()
     if (realize_hidden_x11) state_->glfw_.HideWindow(*state_->window_);
     state_->CreateFrames();
 
-    const bool use_local_layout =
-        !state_->run_config_ || (state_->input_record_path_ && state_->run_config_->initial_imgui_settings.empty());
-    const std::optional<std::filesystem::path> imgui_ini_path =
-        use_local_layout ? std::optional{state_->executable_dir_ / "imgui.ini"} : std::nullopt;
-    const auto font_path = GetContentDir() / "fonts" / "JetBrainsMonoNerdFontMono-Regular.ttf";
-    state_->imgui_.Initialize(
-        *state_->device_context_,
-        *state_->render_target_,
-        state_->glfw_,
-        *state_->window_,
-        state_->offscreen_,
-        imgui_ini_path,
-        font_path);
-    if (state_->run_config_)
+    state_->ui_renderer_ = std::make_unique<KikiRenderer>(*this);
+    state_->ui_.SetFont(*state_->ui_renderer_);
+    if (!state_->run_config_ || (state_->input_record_path_ && state_->run_config_->initial_kiki_settings.empty()))
     {
-        ApplicationImGui::LoadSettings(state_->run_config_->initial_imgui_settings);
+        state_->layout_path_ = executable;
+        *state_->layout_path_ += ".kiki";
+        ErrorHandling::InvokeAndCatchAll(
+            [&]
+            {
+                if (std::filesystem::exists(*state_->layout_path_))
+                    state_->ui_.LoadSettings(Filesystem::ReadTextFile(*state_->layout_path_));
+            });
     }
+
+    if (!state_->offscreen_) state_->glfw_.ConfigureUi(*state_->window_);
 
     if (!state_->run_config_ || state_->run_config_->show_diagnostic_window)
     {
@@ -400,6 +401,10 @@ void Application::RunImpl()
             }
         });
     Initialize();
+    if (state_->run_config_ && !state_->run_config_->initial_kiki_settings.empty())
+    {
+        state_->ui_.LoadSettings(state_->run_config_->initial_kiki_settings);
+    }
     if (state_->run_config_ && !state_->input_record_path_)
     {
         if (state_->run_config_->framebuffer_size.has_value())
@@ -412,14 +417,6 @@ void Application::RunImpl()
             {
                 state_->RecreateSwapchain(*this);
             }
-        }
-        const RunConfig& config = *state_->run_config_;
-        state_->replaying_ = state_->replaying_ || !config.input.empty() || !config.dialogs.empty() ||
-                             !config.clock.frame_durations_ns.empty();
-        if (state_->replaying_)
-        {
-            state_->window_->SetPlatformInputEnabled(false);
-            if (config.presentation == Presentation::Visible) state_->window_->EnableReplayControls();
         }
         state_->InitTime();
         state_->completed_frames_ = 0;
@@ -479,6 +476,17 @@ void Application::RunImpl()
             state_->run_config_.has_value() ? state_->run_config_->application : nlohmann::json::object(),
             state_->executable_dir_,
             state_->generated_input_record_path_);
+    }
+    if (state_->layout_path_)
+    {
+        ErrorHandling::InvokeAndCatchAll(
+            [&]
+            {
+                auto temporary = *state_->layout_path_;
+                temporary += fmt::format(".{}.tmp", os::GetProcessId());
+                Filesystem::WriteFile(temporary, AsBytes(state_->ui_.SaveSettings()));
+                Filesystem::InstallFileAtomically(temporary, *state_->layout_path_);
+            });
     }
 }
 
@@ -574,6 +582,21 @@ void Application::PreTick()
     frame.command_buffer.begin(begin_info);
     state_->frame_active_ = true;
 
+    if (state_->input_recorder_)
+    {
+        if (state_->completed_frames_ == 0)
+        {
+            state_->input_recorder_->RecordInitialUi(state_->ui_.SaveSettings(), state_->diagnostic_window_ != nullptr);
+        }
+        state_->input_recorder_->RecordFrameDuration(state_->frame_clock_.GetLastFrameDurationNanoseconds());
+    }
+    if (state_->diagnostic_runner_)
+    {
+        state_->diagnostic_runner_->AdvanceInput(state_->completed_frames_ + 1, state_->GetElapsedTime());
+    }
+    const auto extent = state_->render_target_->GetExtent();
+    state_->ui_.BeginFrame(edt::Vec2<u32>{extent.width, extent.height}.Cast<float>(), GetLastFrameDurationSeconds());
+
     BeforeSwapchainRender(frame.command_buffer);
 
     // undefined -> color attachment
@@ -621,7 +644,6 @@ void Application::PreTick()
         frame.command_buffer.pipelineBarrier2(vk::DependencyInfo{}.setImageMemoryBarriers(barriers));
     }
 
-    const auto extent = state_->render_target_->GetExtent();
     const auto& c = state_->clear_color_;
     const vk::ClearValue color_clear{vk::ClearColorValue{std::array{c.x(), c.y(), c.z(), c.w()}}};
     const std::array color_attachments{
@@ -670,36 +692,6 @@ void Application::PreTick()
     frame.command_buffer.setViewport(0, viewports);
     const std::array scissors{vk::Rect2D{{0, 0}, extent}};
     frame.command_buffer.setScissor(0, scissors);
-
-    state_->imgui_.PrepareFrame(state_->glfw_, state_->offscreen_, extent);
-    if (state_->diagnostic_runner_)
-    {
-        state_->diagnostic_runner_->AdvanceInput(state_->completed_frames_ + 1, state_->GetElapsedTime());
-    }
-    std::optional<u64> imgui_step = state_->GetFixedStepNanoseconds();
-    std::optional<float> recorded_imgui_duration;
-    if (!state_->replay_finished_ && state_->run_config_ && !state_->run_config_->clock.frame_durations_ns.empty())
-    {
-        imgui_step = state_->frame_clock_.GetLastFrameDurationNanoseconds();
-        const auto& durations = state_->run_config_->clock.imgui_frame_durations_seconds;
-        if (!durations.empty())
-        {
-            recorded_imgui_duration = durations[std::min(state_->completed_frames_, durations.size() - 1)];
-        }
-    }
-    const float imgui_duration = ApplicationImGui::BeginFrame(imgui_step, recorded_imgui_duration);
-    if (state_->input_recorder_)
-    {
-        if (state_->completed_frames_ == 0)
-        {
-            state_->input_recorder_->RecordInitialUi(
-                ApplicationImGui::SaveSettings(),
-                state_->diagnostic_window_ != nullptr);
-        }
-        state_->input_recorder_->RecordFrameDuration(
-            state_->frame_clock_.GetLastFrameDurationNanoseconds(),
-            imgui_duration);
-    }
 }
 
 void Application::Tick() {}
@@ -715,30 +707,40 @@ void Application::PostTick()
     }
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
-    if (state_->diagnostic_window_) state_->diagnostic_window_->Draw(state_->replaying_);
+    if (state_->diagnostic_window_) state_->diagnostic_window_->Draw(state_->ui_, state_->replaying_);
     if (state_->replaying_ && state_->run_config_->presentation == Presentation::Visible)
     {
-        ApplicationImGui::DrawReplayOverlay();
+        state_->ui_.Overlay("REPLAY - Esc to stop");
     }
 
-    // ImGui's pipeline is color-only. End an application's depth-enabled pass and
-    // resume rendering the same color image without a depth attachment for the UI.
-    // A capture that excludes UI uses the same split point.
-    if (state_->DepthStencilAttachmentEnabled() || capture_without_ui)
+    const auto& drawings = state_->ui_.EndFrame();
+    frame.command_buffer.endRendering();
+    if (capture_without_ui)
     {
-        frame.command_buffer.endRendering();
-        if (capture_without_ui)
+        const bool recorded = state_->diagnostic_runner_->RecordReadback(
+            *state_->device_context_,
+            frame.command_buffer,
+            state_->frame_index_,
+            false,
+            state_->render_target_->GetImage(state_->image_index_),
+            state_->render_target_->GetFormat(),
+            state_->render_target_->GetExtent(),
+            vk::ImageLayout::eColorAttachmentOptimal);
+        ErrorHandling::Ensure(recorded, "A due pre-UI diagnostic capture was not recorded");
+    }
+    state_->ui_renderer_->Upload(frame.command_buffer, drawings);
+    if (capture_without_ui || state_->ui_renderer_->GetDrawCallCount() != 0)
+    {
+        if (!capture_without_ui)
         {
-            const bool recorded = state_->diagnostic_runner_->RecordReadback(
-                *state_->device_context_,
-                frame.command_buffer,
-                state_->frame_index_,
-                false,
-                state_->render_target_->GetImage(state_->image_index_),
-                state_->render_target_->GetFormat(),
-                state_->render_target_->GetExtent(),
-                vk::ImageLayout::eColorAttachmentOptimal);
-            ErrorHandling::Ensure(recorded, "A due pre-UI diagnostic capture was not recorded");
+            const auto dependency =
+                vk::MemoryBarrier2{}
+                    .setSrcStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+                    .setSrcAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
+                    .setDstStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+                    .setDstAccessMask(
+                        vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite);
+            frame.command_buffer.pipelineBarrier2(vk::DependencyInfo{}.setMemoryBarriers(dependency));
         }
         const std::array color_attachments{vk::RenderingAttachmentInfo{}
                                                .setImageView(state_->render_target_->GetImageView(state_->image_index_))
@@ -750,11 +752,10 @@ void Application::PostTick()
                                         .setLayerCount(1)
                                         .setColorAttachments(color_attachments);
         frame.command_buffer.beginRendering(rendering_info);
+        state_->ui_renderer_->Render();
+
+        frame.command_buffer.endRendering();
     }
-
-    ApplicationImGui::Render(frame.command_buffer);
-
-    frame.command_buffer.endRendering();
 
     const bool captured_with_ui =
         state_->diagnostic_runner_ &&
@@ -867,6 +868,21 @@ void Application::InitializeReflectionTypes()
 bool Application::WantsToClose() const
 {
     return state_->exit_requested_ || state_->window_->ShouldClose();
+}
+
+kiki::Context& Application::GetUi()
+{
+    return state_->ui_;
+}
+
+const kiki::Context& Application::GetUi() const
+{
+    return state_->ui_;
+}
+
+KikiRenderer& Application::GetUiRenderer()
+{
+    return *state_->ui_renderer_;
 }
 
 Window& Application::GetWindow()

@@ -9,10 +9,10 @@ Override only the stages an application needs and call the corresponding base im
 
 | Stage | Purpose |
 | --- | --- |
-| `Initialize` | Create the window backend, Vulkan device, render target, frame resources, shader cache, and ImGui; then create application resources. |
+| `Initialize` | Create the window backend, Vulkan device, render target, frame resources, shader cache and Kiki context before application resources. |
 | `PreTick` | Begin the frame and its dynamic-rendering pass. |
 | `BeforeSwapchainRender` | Record work immediately before the presentation target pass. Useful for transfers or offscreen passes. |
-| `Tick` | Record application drawing commands inside the active presentation pass. |
+| `Tick` | Update [Kiki widgets](kiki.md) and record application drawing commands inside the active presentation pass. |
 | `PostTick` | Finish UI and frame recording. |
 | `MainLoop` | Drive frames until `WantsToClose`; rarely overridden. |
 

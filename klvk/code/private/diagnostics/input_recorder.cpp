@@ -3,7 +3,6 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cmath>
 #include <edt/functional/on_scope_leave.hpp>
 #include <optional>
 #include <utility>
@@ -32,7 +31,8 @@ DiagnosticInputRecorder::DiagnosticInputRecorder(
         &DiagnosticInputRecorder::OnMouseButton,
         &DiagnosticInputRecorder::OnMouseScroll,
         &DiagnosticInputRecorder::OnKey,
-        &DiagnosticInputRecorder::OnTextInput>::CreatePtr(this);
+        &DiagnosticInputRecorder::OnTextInput,
+        &DiagnosticInputRecorder::OnFocusLost>::CreatePtr(this);
     event_subscription_ = event_manager_.AddEventListener(*event_listener_);
 }
 
@@ -82,6 +82,11 @@ void DiagnosticInputRecorder::OnTextInput(const events::OnTextInput& event)
     Append(TextInput{.codepoint = event.codepoint});
 }
 
+void DiagnosticInputRecorder::OnFocusLost(const events::OnFocusLost&)
+{
+    Append(FocusLostInput{});
+}
+
 void DiagnosticInputRecorder::RecordDialog(
     const std::optional<std::filesystem::path>& answer,
     const std::filesystem::path& executable_directory)
@@ -99,14 +104,10 @@ void DiagnosticInputRecorder::RecordDialog(
     dialogs_.push_back(std::move(recorded));
 }
 
-void DiagnosticInputRecorder::RecordFrameDuration(u64 duration_ns, float imgui_duration_seconds)
+void DiagnosticInputRecorder::RecordFrameDuration(u64 duration_ns)
 {
     ErrorHandling::Ensure(duration_ns > 0, "Recorded frame duration must be positive");
-    ErrorHandling::Ensure(
-        std::isfinite(imgui_duration_seconds) && imgui_duration_seconds > 0.f,
-        "Recorded ImGui frame duration must be finite and positive");
     frame_durations_ns_.push_back(duration_ns);
-    imgui_frame_durations_seconds_.push_back(imgui_duration_seconds);
 }
 
 void DiagnosticInputRecorder::Write(
@@ -121,13 +122,12 @@ void DiagnosticInputRecorder::Write(
     config.presentation = Presentation::Offscreen;
     config.framebuffer_size = framebuffer_size;
     config.initial_cursor_position = initial_cursor_position_;
-    config.initial_imgui_settings = initial_imgui_settings_;
+    config.initial_kiki_settings = initial_kiki_settings_;
     config.show_diagnostic_window = show_diagnostic_window_;
     config.clock.fixed_step_ns = fixed_step_ns;
     if (!fixed_step_ns.has_value())
     {
         config.clock.frame_durations_ns = frame_durations_ns_;
-        config.clock.imgui_frame_durations_seconds = imgui_frame_durations_seconds_;
     }
     config.input = input_;
     config.dialogs = dialogs_;

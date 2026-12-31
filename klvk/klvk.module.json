@@ -14,7 +14,7 @@
             "nlohmann_json",
             "vulkan_hpp_sunday",
             "vma",
-            "imgui_vulkan"
+            "kiki"
         ],
         "Private": [
             "glfw",

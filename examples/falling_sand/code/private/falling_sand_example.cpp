@@ -1,11 +1,10 @@
 #include <fmt/format.h>
-#include <imgui.h>
 
 #include <ass/fixed_bitset.hpp>
 #include <edt/math/math.hpp>
 #include <edt/template/tagged_identifier.hpp>
+#include <kiki/ui.hpp>
 #include <set>
-#include <string>
 
 #include "klvk/application.hpp"
 #include "klvk/camera/camera_2d.hpp"
@@ -245,22 +244,25 @@ class FallingSandApp : public klvk::Application
 
         HandleInput();
         renderer_->Render(transforms_.world_to_view);
-        const std::string fps = fmt::format("Fps: {}", GetFramerate());
-        ImGui::TextUnformatted(fps.c_str());
-        const std::string count = fmt::format("Count: {}", grid_.particles.size());
-        ImGui::TextUnformatted(count.c_str());
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Sand", {.position = {8.f, 8.f}, .size = {144.f, 100.f}, .autosize = true}))
+        {
+            ui.Text(fmt::format("FPS: {:.1f}", GetFramerate()));
+            ui.Text(fmt::format("Count: {}", grid_.particles.size()));
+        }
+        ui.EndWindow();
     }
 
     void HandleInput()
     {
-        if (!ImGui::GetIO().WantCaptureKeyboard)
+        if (!GetUi().WantsKeyboard())
         {
             int right = 0;
             int up = 0;
-            if (ImGui::IsKeyDown(ImGuiKey_W)) ++up;
-            if (ImGui::IsKeyDown(ImGuiKey_S)) --up;
-            if (ImGui::IsKeyDown(ImGuiKey_D)) ++right;
-            if (ImGui::IsKeyDown(ImGuiKey_A)) --right;
+            if (GetWindow().IsKeyPressed(klvk::Key::W)) ++up;
+            if (GetWindow().IsKeyPressed(klvk::Key::S)) --up;
+            if (GetWindow().IsKeyPressed(klvk::Key::D)) ++right;
+            if (GetWindow().IsKeyPressed(klvk::Key::A)) --right;
             if (std::abs(right) + std::abs(up))
             {
                 const Vec2f delta =
@@ -279,7 +281,7 @@ class FallingSandApp : public klvk::Application
             (offset * 2).Cast<float>() * kParticleSize,
             0.01f,
             kGreen);
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::GetIO().WantCaptureMouse)
+        if (GetWindow().IsMouseButtonPressed(klvk::MouseButton::Left) && !GetUi().WantsMouse())
         {
             for (Vec2i position = begin; position.y() != end.y(); ++position.y())
             {
@@ -301,7 +303,7 @@ class FallingSandApp : public klvk::Application
 
     void OnMouseScroll(const klvk::events::OnMouseScroll& event)
     {
-        if (ImGui::GetIO().WantCaptureMouse) return;
+        if (GetUi().WantsMouse()) return;
         zoom_power_ += event.value.y();
         camera_.zoom = std::max(std::pow(1.1f, zoom_power_), 0.1f);
     }

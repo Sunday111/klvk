@@ -1,0 +1,975 @@
+#include <kiki/ui.hpp>
+#include <numeric>
+#include <sstream>
+#include <unordered_map>
+
+namespace kiki
+{
+namespace
+{
+using View = std::string_view;
+using IdType = uint64_t;
+constexpr IdType seed = 14695981039346656037ULL;
+IdType Hash(View label, IdType h = seed)
+{
+    if (auto pos = label.find("###"); pos != View::npos) label.remove_prefix(pos);
+    h = (h ^ label.size()) * 1099511628211ULL;
+    for (char c : label) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+    return h;
+}
+bool Contains(Rect r, Vec2f p)
+{
+    auto v = p - r.position;
+    return v.x() >= 0 && v.y() >= 0 && v.x() < r.size.x() && v.y() < r.size.y();
+}
+Rect Clip(Rect a, Rect b)
+{
+    Rect c;
+    for (size_t i = 0; i < 2; ++i)
+    {
+        c.position[i] = std::max(a.position[i], b.position[i]);
+        c.size[i] = std::max(0.f, std::min(a.position[i] + a.size[i], b.position[i] + b.size[i]) - c.position[i]);
+    }
+    return c;
+}
+struct Panel
+{
+    Rect area{};
+    Vec2f scroll{}, overflow{};
+    bool collapsed = false, save = true, visible = false;
+    size_t begin{}, end{};
+    bool autosize{};
+};
+struct Layout
+{
+    Panel* panel{};
+    Rect clip{}, last{};
+    Vec2f cursor{}, origin{}, limit{}, bottom{};
+};
+struct TableState
+{
+    std::vector<float> widths;
+    size_t col{};
+    float x{}, y{}, right{}, bottom{};
+};
+template <class E>
+struct Buttons
+{
+    std::array<bool, static_cast<size_t>(E::Count)> down{}, press{}, pending{}, up{}, pending_up{};
+    void Set(E k, bool v)
+    {
+        const auto i = static_cast<size_t>(k);
+        if (i >= down.size()) return;
+        if (v)
+            pending[i] = pending[i] || !down[i];
+        else
+            pending_up[i] = true;
+        down[i] = v;
+    }
+    void Advance()
+    {
+        press = pending;
+        up = pending_up;
+        pending.fill(false);
+        pending_up.fill(false);
+    }
+};
+}  // namespace
+struct Context::State
+{
+    Font* font{};
+    Buttons<Key> keys;
+    Buttons<ButtonId> mouse;
+    Vec2f size{}, pos{}, previous{}, click{}, wheel{}, pending_wheel{}, offset{};
+    std::array<float, 5> times{-1, -1, -1, -1, -1};
+    std::array<Vec2f, 5> points{};
+    std::array<bool, 5> twice{};
+    float time{}, scale = 1, width{};
+    std::vector<float> font_scales{1};
+    float PixelSize() const { return 16 * scale * font_scales.back(); }
+    std::string chars, pending_chars, clipboard;
+    std::function<void(View)> write;
+    std::function<std::string()> read;
+    std::unordered_map<IdType, Panel> panels;
+    std::unordered_map<IdType, bool> expanded;
+    std::vector<IdType> ids{seed}, order, stops;
+    std::vector<Layout> stack;
+    Layout layout;
+    std::vector<TableState> tables;
+    size_t table_depth{};
+    struct WheelTarget
+    {
+        IdType window, child;
+        Rect area;
+    };
+    std::vector<WheelTarget> wheel_targets;
+    IdType wheel_child{};
+    bool chrome{}, activation_consumed{};
+    IdType modal{}, current{}, top{}, active{}, focus{}, pressed{}, released{};
+    bool hovered{}, typing{}, consumed{}, mouse_capture{}, focus_seen{}, active_seen{};
+    std::vector<bool> disabled{false};
+    DrawList draws, sorted;
+    std::vector<IdType> owners, parents;
+    size_t count{};
+    std::string overlay;
+    Panel& Current() { return panels.at(current); }
+    bool Eligible() const { return !disabled.back() && (!modal || current == modal) && (!top || top == current); }
+    void Raise(IdType id)
+    {
+        auto it = std::find(order.begin(), order.end(), id);
+        if (it != order.end()) order.erase(it);
+        order.push_back(id);
+    }
+};
+Context::Context() : s(std::make_unique<State>()) {}
+Context::~Context() = default;
+void Context::SetFont(Font& f)
+{
+    s->font = &f;
+    tree.InvalidateLayout();
+}
+void Context::SeedCursor(Vec2f p)
+{
+    s->pos = s->previous = p;
+}
+void Context::Move(Vec2f p)
+{
+    s->pos = p;
+    s->mouse_capture = false;
+    for (auto id : s->order)
+    {
+        auto& w = s->panels.at(id);
+        auto r = w.area;
+        if (w.collapsed) r.size.y() = LineHeight();
+        if (w.visible && Contains(r, p)) s->mouse_capture = true;
+    }
+}
+void Context::Mouse(ButtonId b, bool down)
+{
+    s->mouse.Set(b, down);
+    if (down && b == ButtonId::Left) s->click = s->pos;
+}
+void Context::Keyboard(Key k, bool down)
+{
+    s->keys.Set(k, down);
+}
+void Context::Wheel(Vec2f v)
+{
+    s->pending_wheel += v;
+}
+void Context::Character(char32_t c)
+{
+    if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) || c < 32) return;
+    auto append = [this](unsigned n)
+    {
+        s->pending_chars.push_back(static_cast<char>(n));
+    };
+    if (c < 128)
+    {
+        append(c);
+        return;
+    }
+    int n = c < 2048 ? 1 : c < 65536 ? 2 : 3;
+    append((n == 1 ? 192 : n == 2 ? 224 : 240) | (c >> (6 * n)));
+    while (n > 0)
+    {
+        --n;
+        append(128 | ((c >> (6 * n)) & 63));
+    }
+}
+void Context::LoseFocus()
+{
+    s->keys = {};
+    s->mouse = {};
+    s->pending_chars.clear();
+    s->pending_wheel = {};
+    s->focus = s->active = 0;
+    s->typing = false;
+    CancelEditing();
+}
+void Context::SetClipboardHandlers(std::function<void(View)> w, std::function<std::string()> r)
+{
+    s->write = std::move(w);
+    s->read = std::move(r);
+}
+void Context::SetClipboard(View v)
+{
+    s->clipboard = v;
+    if (s->write) s->write(v);
+}
+std::string Context::Clipboard()
+{
+    return s->read ? s->read() : s->clipboard;
+}
+View Context::Characters() const
+{
+    return s->chars;
+}
+bool Context::KeyDown(Key k) const
+{
+    return k < Key::Count && s->keys.down[static_cast<size_t>(k)];
+}
+bool Context::KeyPressed(Key k) const
+{
+    return k < Key::Count && s->keys.press[static_cast<size_t>(k)];
+}
+bool Context::MouseDown(ButtonId b) const
+{
+    return b < ButtonId::Count && s->mouse.down[static_cast<size_t>(b)];
+}
+bool Context::MouseClicked(ButtonId b) const
+{
+    return b < ButtonId::Count && s->mouse.press[static_cast<size_t>(b)];
+}
+bool Context::MouseDoubleClicked(ButtonId b) const
+{
+    return b < ButtonId::Count && s->twice[static_cast<size_t>(b)];
+}
+Vec2f Context::Size() const
+{
+    return s->size;
+}
+Vec2f Context::MousePosition() const
+{
+    return s->pos;
+}
+Vec2f Context::MouseDelta() const
+{
+    return s->pos - s->previous;
+}
+Vec2f Context::Scroll() const
+{
+    return s->wheel;
+}
+bool Context::WantsMouse() const
+{
+    return s->mouse_capture || s->modal || s->active;
+}
+bool Context::WantsKeyboard() const
+{
+    return s->modal || s->typing || s->active ||
+           (s->focus &&
+            (KeyPressed(Key::Space) || KeyPressed(Key::Enter) || KeyPressed(Key::Tab) || KeyDown(Key::RightArrow) ||
+             KeyDown(Key::LeftArrow) || KeyPressed(Key::RightArrow) || KeyPressed(Key::LeftArrow)));
+}
+bool Context::WantsText() const
+{
+    return s->typing;
+}
+bool Context::IsActive() const
+{
+    return s->active || s->typing;
+}
+float Context::Scale() const
+{
+    return s->scale;
+}
+void Context::SetScale(float f)
+{
+    if (f > 0 && std::isfinite(f)) s->scale = f;
+}
+void Context::PushFontScale(float f)
+{
+    s->font_scales.push_back(s->font_scales.back() * f);
+}
+void Context::PopFontScale()
+{
+    s->font_scales.pop_back();
+}
+float Context::LineHeight() const
+{
+    return std::ceil(s->PixelSize() * 1.65f);
+}
+Vec2f Context::Measure(View v) const
+{
+    return s->font ? s->font->Measure(v, s->PixelSize())
+                   : Vec2f{float(v.size()) * s->PixelSize() * .6f, s->PixelSize()};
+}
+void Context::BeginFrame(Vec2f size, float dt)
+{
+    s->size = size;
+    s->time += dt;
+    s->keys.Advance();
+    s->mouse.Advance();
+    s->wheel = std::exchange(s->pending_wheel, Vec2f{});
+    s->chars.swap(s->pending_chars);
+    s->pending_chars.clear();
+    for (size_t i = 0; i < 5; ++i)
+    {
+        s->twice[i] = false;
+        if (!s->mouse.press[i]) continue;
+        auto d = s->pos - s->points[i];
+        s->twice[i] = s->time - s->times[i] < .32f && std::abs(d.x()) + std::abs(d.y()) < 6 * Scale();
+        s->times[i] = s->time;
+        s->points[i] = s->pos;
+    }
+    s->activation_consumed = false;
+    s->pressed = s->released = s->top = 0;
+    s->count = 0;
+    s->active_seen = s->focus_seen = s->consumed = false;
+    for (auto id : s->order)
+    {
+        auto& p = s->panels.at(id);
+        Rect bounds = p.area;
+        if (p.collapsed) bounds.size.y() = LineHeight();
+        if (p.visible && Contains(bounds, MouseClicked(ButtonId::Left) ? s->click : s->pos)) s->top = id;
+        p.visible = false;
+    }
+    if (s->modal) s->top = s->modal;
+    s->wheel_child = 0;
+    for (auto& target : s->wheel_targets)
+        if (target.window == s->top && Contains(target.area, s->pos)) s->wheel_child = target.child;
+    s->wheel_targets.clear();
+    s->mouse_capture = s->top || s->active;
+    if (MouseClicked(ButtonId::Left))
+    {
+        if (s->top && s->panels.contains(s->top)) s->Raise(s->top);
+        Focus(0);
+    }
+    if (KeyPressed(Key::Tab) && !s->stops.empty())
+    {
+        auto it = std::find(s->stops.begin(), s->stops.end(), s->focus);
+        auto n = s->stops.size();
+        size_t i = it == s->stops.end() ? n - 1 : static_cast<size_t>(it - s->stops.begin());
+        Focus(s->stops[(i + (KeyDown(Key::LeftShift) || KeyDown(Key::RightShift) ? n - 1 : 1)) % n]);
+    }
+    s->stops.clear();
+}
+void Context::Overlay(View text)
+{
+    s->overlay = text;
+}
+const DrawList& Context::EndFrame()
+{
+    tree.UpdateAndDraw(*this);
+    EndEditingFrame();
+    if (!s->focus_seen) Focus(0);
+    if (!s->active_seen || !MouseDown(ButtonId::Left)) s->active = 0;
+    s->previous = s->pos;
+    s->sorted.resize(s->count);
+    size_t out = 0;
+    for (auto id : s->order)
+    {
+        auto& p = s->panels.at(id);
+        if (p.visible)
+            for (size_t j = p.begin; j < p.end; ++j)
+                if (s->owners[j] == id) std::swap(s->sorted[out++], s->draws[j]);
+    }
+    s->sorted.resize(out);
+    if (!s->overlay.empty())
+    {
+        Vec2f wh = Measure(s->overlay) + Vec2f{16, 10};
+        Rect r{{s->size.x() - wh.x() - 12, 12}, wh};
+        s->sorted.push_back({r, r, theme.panel});
+        s->sorted.push_back({r, r, theme.text, {}, {}, {}, s->overlay, s->PixelSize()});
+        s->overlay.clear();
+    }
+    return s->sorted;
+}
+uint64_t Context::Id(View label) const
+{
+    return Hash(label, s->ids.back());
+}
+void Context::PushId(View v)
+{
+    s->ids.push_back(Id(v));
+}
+void Context::PushId(uint64_t v)
+{
+    s->ids.push_back(((s->ids.back() ^ 0x8000000000000000ULL) * 1099511628211ULL ^ v) * 1099511628211ULL);
+}
+void Context::PopId()
+{
+    s->ids.pop_back();
+}
+void Context::BeginDisabled(bool b)
+{
+    s->disabled.push_back(b || s->disabled.back());
+}
+void Context::EndDisabled()
+{
+    s->disabled.pop_back();
+}
+bool Context::Hovered() const
+{
+    return s->hovered;
+}
+bool Context::Held(uint64_t id) const
+{
+    return s->active == id;
+}
+bool Context::Pressed(uint64_t id) const
+{
+    return s->pressed == id;
+}
+bool Context::Released(uint64_t id) const
+{
+    return s->released == id;
+}
+bool Context::Focused(uint64_t id) const
+{
+    return s->focus == id;
+}
+void Context::Focus(uint64_t id)
+{
+    if (s->focus != id) s->typing = false;
+    s->focus = id;
+}
+void Context::TextFocus(bool v)
+{
+    s->typing = v;
+}
+bool Context::Interact(uint64_t id, Rect r)
+{
+    auto area = Clip(r, s->layout.clip);
+    s->hovered = s->Eligible() && Contains(area, s->pos);
+    bool clipped = area.size.x() <= 0 || area.size.y() <= 0;
+    if (s->disabled.back() || (s->modal && s->current != s->modal) || (clipped && !Held(id)))
+    {
+        if (Focused(id)) Focus(0);
+        if (Held(id)) s->active = 0;
+        if (editor_.id == id) CancelEditing();
+        return false;
+    }
+    if (!s->chrome && !clipped) s->stops.push_back(id);
+    if (!s->consumed && s->Eligible() && MouseClicked(ButtonId::Left) && Contains(area, s->click))
+    {
+        s->pressed = s->active = id;
+        s->consumed = true;
+        Focus(id);
+    }
+    if (Focused(id)) s->focus_seen = true;
+    if (Held(id))
+    {
+        s->active_seen = true;
+        if (s->mouse.up[0])
+        {
+            s->released = id;
+            s->active = 0;
+            return s->hovered;
+        }
+    }
+    if (s->activation_consumed || !Focused(id) || s->typing) return false;
+    if (!KeyPressed(Key::Enter) && !KeyPressed(Key::Space)) return false;
+    s->activation_consumed = true;
+    return true;
+}
+void Context::Emit(Rect r, Color c, View text, TextureId t, Vec2f a, Vec2f b)
+{
+    Rect clip = Clip(r, s->layout.clip);
+    if (clip.size.x() <= 0 || clip.size.y() <= 0) return;
+    if (s->count == s->draws.size())
+    {
+        s->draws.emplace_back();
+        s->owners.emplace_back();
+    }
+    if (s->disabled.back()) c.a = static_cast<uint8_t>(c.a / 2);
+    s->owners[s->count] = s->current;
+    Draw& d = s->draws[s->count++];
+    d.bounds = r;
+    d.color = c;
+    d.clip = clip;
+    d.texture = t;
+    d.uv0 = a;
+    d.uv1 = b;
+    d.text = text;
+    d.pixel_size = s->PixelSize();
+    d.line_width = 0;
+}
+void Context::Fill(Rect r, Color c)
+{
+    Emit(r, c);
+}
+
+void Context::Line(Vec2f start, Vec2f end, Color color, float width)
+{
+    if (!(width > 0)) return;
+    Rect bounds;
+    for (size_t axis = 0; axis < 2; ++axis)
+    {
+        bounds.position[axis] = std::min(start[axis], end[axis]) - width;
+        bounds.size[axis] = std::abs(end[axis] - start[axis]) + 2 * width;
+    }
+    size_t count = s->count;
+    Fill(bounds, color);
+    if (s->count == count) return;
+    auto& cmd = s->draws[count];
+    cmd.bounds = {start, end - start};
+    cmd.line_width = width;
+}
+void Context::Border(Rect r, Color color, float width)
+{
+    auto end = r.position + r.size;
+    Fill({r.position, {width, r.size.y()}}, color);
+    Fill({r.position, {r.size.x(), width}}, color);
+    Fill({{end.x() - width, r.position.y()}, {width, r.size.y()}}, color);
+    Fill({{r.position.x(), end.y() - width}, {r.size.x(), width}}, color);
+}
+namespace
+{
+void Chevron(Context& ui, Rect box, bool open)
+{
+    auto center = box.position + box.size * .5f;
+    auto r = ui.Scale() * 4;
+    Vec2f a = open ? Vec2f{r, 0} : Vec2f{0, r};
+    Vec2f b = open ? Vec2f{0, r * .5f} : Vec2f{r * .5f, 0};
+    ui.Line(center - b - a, center + b, ui.theme.text, 1.6f * ui.Scale());
+    ui.Line(center + b, center - b + a, ui.theme.text, 1.6f * ui.Scale());
+}
+}  // namespace
+void Context::Label(Rect r, View text, Color color)
+{
+    if (text.empty()) return;
+    float pad = std::max(0.f, (r.size.y() - Measure(text).y()) * .5f);
+    Vec2f delta{5 * Scale(), pad};
+    Emit({r.position + delta, r.size - delta}, color, text);
+}
+bool Context::BeginWindow(View name, WindowOptions options, bool* open)
+{
+    s->stack.push_back(s->layout);
+    s->parents.push_back(s->current);
+    auto id = Hash(name);
+    s->current = id;
+    s->ids.push_back(id);
+    auto [it, created] = s->panels.try_emplace(id);
+    Panel& p = it->second;
+    if (created)
+    {
+        s->Raise(id);
+        p.collapsed = options.collapsed;
+    }
+    if (created || options.fixed)
+    {
+        p.area.position = options.position;
+        if (!options.autosize || created)
+            p.area.size = options.size;
+        else
+            p.area.size.x() = options.size.x();
+    }
+    auto& r = p.area;
+    const float h = LineHeight(), pad = 6 * Scale();
+    auto drag = Id("#drag"), resize = Id("#resize");
+    if (Held(drag)) r.position = s->pos - s->offset;
+    if (Held(resize)) r.size = s->pos - s->offset;
+    for (size_t i = 0; i < 2; i++)
+    {
+        r.size[i] = std::min(s->size[i], std::max(options.minimum[i], r.size[i]));
+        r.position[i] = std::clamp(r.position[i], 0.f, std::max(0.f, s->size[i] - (i == 0 ? r.size.x() : h)));
+    }
+    p.visible = true;
+    p.save = options.save;
+    p.autosize = options.autosize;
+    p.begin = s->count;
+    s->layout = {};
+    auto& l = s->layout;
+    l.panel = &p;
+    l.clip = {{}, s->size};
+    Rect box = r;
+    if (p.collapsed) box.size.y() = h;
+    if (Contains(box, s->pos)) s->mouse_capture = true;
+    Fill(box, theme.panel);
+    s->chrome = true;
+    if (options.title)
+    {
+        Rect bar{r.position, {r.size.x(), h}};
+        Fill(bar, theme.bar);
+        if (open)
+        {
+            Rect close{bar.position + Vec2f{bar.size.x() - h, 0}, {h, h}};
+            if (Interact(Id("#close"), close)) *open = false;
+            Label(close, "x");
+            bar.size.x() -= h;
+        }
+        Rect toggle{bar.position, {h, h}};
+        if (Interact(Id("#collapse"), toggle)) p.collapsed = !p.collapsed;
+        Chevron(*this, toggle, !p.collapsed);
+        bar.position.x() += h;
+        bar.size.x() -= h;
+        Label(bar, Visible(name), theme.text);
+        if (!options.fixed)
+        {
+            Interact(drag, bar);
+            if (Pressed(drag)) s->offset = s->click - r.position;
+            if (Hovered() && MouseDoubleClicked(ButtonId::Left)) p.collapsed = !p.collapsed;
+        }
+    }
+    if (!p.collapsed && !options.fixed && !options.autosize)
+    {
+        Rect corner{r.position + r.size - Vec2f{12, 12}, {12, 12}};
+        Interact(resize, corner);
+        if (Pressed(resize)) s->offset = s->click - r.size;
+        Fill(corner, Hovered() ? theme.accent : theme.field);
+    }
+    Vec2f inset{pad, pad + (options.title ? h : 0.f)};
+    l.clip = Clip(l.clip, {r.position + inset, r.size - inset - Vec2f{pad, pad}});
+    if (!s->wheel_child && !p.collapsed && s->Eligible() && Contains(l.clip, s->pos) && !KeyDown(Key::LeftCtrl) &&
+        !KeyDown(Key::RightCtrl))
+        p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * h * 3, 0.f, p.overflow.y());
+    if (!p.collapsed && p.overflow.y() > 0 && l.clip.size.y() > 0)
+    {
+        float height = l.clip.size.y();
+        float length = height * height / (height + p.overflow.y());
+        auto scroll_id = Id("#scroll");
+        Rect thumb{l.clip.position + Vec2f{l.clip.size.x() - pad, p.scroll.y() * length / height}, {pad, length}};
+        Interact(scroll_id, thumb);
+        if (Pressed(scroll_id)) s->offset = s->click - thumb.position;
+        if (Held(scroll_id))
+            p.scroll.y() =
+                std::clamp((s->pos.y() - s->offset.y() - l.clip.position.y()) * height / length, 0.f, p.overflow.y());
+        l.clip.size.x() = std::max(0.f, l.clip.size.x() - pad);
+    }
+    s->chrome = false;
+    l.cursor = l.bottom = l.origin = l.clip.position - p.scroll;
+    l.limit = l.origin + l.clip.size;
+    return !p.collapsed && (!open || *open);
+}
+void Context::EndWindow()
+{
+    auto& p = s->Current();
+    auto& l = s->layout;
+    if (!p.collapsed)
+    {
+        auto content = l.bottom - l.origin;
+        if (p.autosize)
+            p.area.size.y() =
+                std::min(s->size.y(), l.clip.position.y() - p.area.position.y() + content.y() + 6 * Scale());
+        p.overflow.y() = std::max(0.f, content.y() - l.clip.size.y() - 3 * Scale());
+        p.scroll.y() = std::min(p.scroll.y(), p.overflow.y());
+        if (p.overflow.y() > 0)
+        {
+            auto h = l.clip.size.y();
+            l.clip.size.x() += 6 * Scale();
+            Fill(
+                {l.clip.position + Vec2f{l.clip.size.x() - 6 * Scale(), p.scroll.y() * h / content.y()},
+                 {5 * Scale(), h * h / content.y()}},
+                theme.hover);
+        }
+    }
+    p.end = s->count;
+    s->layout = s->stack.back();
+    s->stack.pop_back();
+    s->current = s->parents.back();
+    s->parents.pop_back();
+    PopId();
+    s->width = 0;
+}
+Vec2f Context::WindowPosition() const
+{
+    return s->Current().area.position;
+}
+Vec2f Context::WindowSize() const
+{
+    return s->Current().area.size;
+}
+Vec2f Context::Cursor() const
+{
+    return s->layout.cursor;
+}
+Vec2f Context::Available() const
+{
+    auto v = s->layout.limit - Cursor();
+    return {std::max(0.f, v.x()), std::max(0.f, v.y())};
+}
+void Context::SameLine()
+{
+    auto& l = s->layout;
+    l.cursor = l.last.position + Vec2f{l.last.size.x() + 4 * Scale(), 0};
+}
+void Context::Space(float h)
+{
+    auto& l = s->layout;
+    l.cursor.y() += h;
+    l.bottom.y() = std::max(l.bottom.y(), l.cursor.y());
+}
+void Context::SetNextWidth(float w)
+{
+    s->width = w;
+}
+Rect Context::Place(Vec2f size)
+{
+    auto& l = s->layout;
+    if (s->width > 0) size.x() = s->width;
+    if (s->width < 0) size.x() = Available().x();
+    s->width = 0;
+    if (size.x() > Available().x() && l.cursor.x() > l.origin.x() && s->table_depth == 0)
+        l.cursor = {l.origin.x(), l.bottom.y()};
+    size.x() = std::min(size.x(), Available().x());
+    l.last = {l.cursor, size};
+    l.bottom.y() = std::max(l.bottom.y(), l.cursor.y() + size.y() + 3 * Scale());
+    l.cursor = {l.origin.x(), l.bottom.y()};
+    s->hovered = s->Eligible() && Contains(Clip(l.last, l.clip), s->pos);
+    return l.last;
+}
+Rect Context::Item(View)
+{
+    return Place({Available().x(), LineHeight() - 3 * Scale()});
+}
+void Context::Text(View text)
+{
+    Text(text, theme.text);
+}
+void Context::Text(View text, Color color)
+{
+    do
+    {
+        auto pos = text.find('\n');
+        auto row = text.substr(0, pos);
+        Label(Place({Measure(row).x() + 10 * Scale(), LineHeight() - 3 * Scale()}), row, color);
+        if (pos == View::npos) break;
+        text.remove_prefix(pos + 1);
+    } while (!text.empty());
+}
+void Context::Separator()
+{
+    Fill(Place({Available().x(), Scale()}), theme.field);
+}
+bool Context::Button(View name)
+{
+    auto r = Place({Measure(Visible(name)).x() + 18 * Scale(), LineHeight() - 3 * Scale()});
+    auto id = Id(name);
+    bool action = Interact(id, r);
+    Fill(r, Held(id) || Focused(id) ? theme.accent : Hovered() ? theme.hover : theme.field);
+    Label(r, Visible(name), theme.text);
+    return action;
+}
+bool Context::Selectable(View name, bool selected)
+{
+    auto r = Item(name);
+    auto id = Id(name);
+    bool action = Interact(id, r);
+    if (selected || Hovered() || Focused(id)) Fill(r, selected ? theme.accent : theme.hover);
+    Label(r, Visible(name), theme.text);
+    return action;
+}
+EditResult<bool> Context::Checkbox(View name, bool value)
+{
+    auto r = Place({Measure(Visible(name)).x() + LineHeight() + 8 * Scale(), LineHeight() - 3 * Scale()});
+    auto id = Id(name);
+    bool clicked = Interact(id, r);
+    if (clicked) value = !value;
+    Rect icon{r.position, {r.size.y(), r.size.y()}};
+    Fill(icon, value ? theme.accent : Hovered() || Focused(id) ? theme.hover : theme.field);
+    if (value)
+    {
+        auto mid = icon.position + icon.size * .5f;
+        Line(mid + Vec2f{-5, 0} * Scale(), mid + Vec2f{-1, 4} * Scale(), theme.text, 2 * Scale());
+        Line(mid + Vec2f{-1, 4} * Scale(), mid + Vec2f{6, -5} * Scale(), theme.text, 2 * Scale());
+    }
+    if (Focused(id)) Border(icon, theme.text);
+    r.position.x() += LineHeight();
+    r.size.x() -= LineHeight();
+    Label(r, Visible(name), theme.text);
+    return {value, clicked, clicked, clicked, false};
+}
+bool Context::Radio(View name, bool selected)
+{
+    return Checkbox(name, selected).changed;
+}
+bool Context::Header(View name, bool initial)
+{
+    auto id = Id(name);
+    bool& expanded = s->expanded.try_emplace(id, initial).first->second;
+    auto r = Item(name);
+    if (Interact(id, r)) expanded = !expanded;
+    Fill(r, Hovered() || Focused(id) ? theme.hover : theme.bar);
+    Chevron(*this, {r.position, {20 * Scale(), r.size.y()}}, expanded);
+    r.position.x() += 20 * Scale();
+    r.size.x() -= 20 * Scale();
+    Label(r, Visible(name), theme.text);
+    return expanded;
+}
+void Context::Collapse(uint64_t id)
+{
+    s->expanded[id] = false;
+}
+bool Context::TreeNode(View name)
+{
+    if (!Header(name)) return false;
+    PushId(name);
+    s->layout.origin.x() += 14 * Scale();
+    s->layout.cursor.x() = s->layout.origin.x();
+    return true;
+}
+void Context::TreePop()
+{
+    PopId();
+    s->layout.origin.x() -= 14 * Scale();
+    s->layout.cursor.x() = s->layout.origin.x();
+}
+void Context::Progress(float fraction, View label)
+{
+    auto r = Item(label);
+    Fill(r, theme.field);
+    Rect fill = r;
+    fill.size.x() *= std::clamp(fraction, 0.f, 1.f);
+    Fill(fill, theme.accent);
+    Label(r, label);
+}
+void Context::OpenModal(View label)
+{
+    s->modal = Hash(label);
+    s->active = 0;
+    Focus(0);
+}
+bool Context::HasModal() const
+{
+    return s->modal != 0;
+}
+bool Context::BeginModal(View label)
+{
+    if (s->modal != Hash(label)) return false;
+    if (KeyPressed(Key::Escape) && !WantsText())
+    {
+        CloseModal();
+        return false;
+    }
+    s->top = s->modal;
+    Vec2f extent = Vec2f{420, 130} * Scale();
+    BeginWindow(
+        label,
+        {.position = (Size() - extent) * .5f, .size = extent, .fixed = true, .autosize = true, .save = false});
+    s->Raise(s->modal);
+    s->Current().collapsed = false;
+    if (!s->focus) Focus(Id("Cancel"));
+    return true;
+}
+void Context::EndModal()
+{
+    EndWindow();
+}
+void Context::CloseModal()
+{
+    s->modal = 0;
+    Focus(0);
+}
+void Context::BeginTable(std::span<const float> widths)
+{
+    if (s->table_depth == s->tables.size()) s->tables.emplace_back();
+    auto& t = s->tables[s->table_depth++];
+    auto& l = s->layout;
+    t.x = Cursor().x();
+    t.y = t.bottom = Cursor().y();
+    t.right = l.limit.x();
+    t.col = 0;
+    float unit = Available().x() / std::max(.001f, std::accumulate(widths.begin(), widths.end(), 0.f));
+    t.widths.clear();
+    for (float weight : widths) t.widths.push_back(unit * weight);
+    if (!widths.empty()) l.limit.x() = t.x + t.widths.front();
+}
+void Context::NextColumn()
+{
+    auto& t = s->tables.at(s->table_depth - 1);
+    auto& l = s->layout;
+    if (t.widths.empty()) return;
+    t.bottom = std::max(t.bottom, l.bottom.y());
+    float x = l.limit.x();
+    if (++t.col == t.widths.size())
+    {
+        t.col = 0;
+        t.y = t.bottom;
+        x = t.x;
+    }
+    l.origin.x() = x;
+    l.cursor = {x, t.y};
+    l.bottom.y() = t.y;
+    l.limit.x() = x + t.widths[t.col];
+}
+void Context::EndTable()
+{
+    auto& t = s->tables.at(s->table_depth - 1);
+    auto& l = s->layout;
+    l.origin.x() = t.x;
+    l.limit.x() = t.right;
+    l.bottom.y() = std::max(t.bottom, l.bottom.y());
+    l.cursor = {t.x, l.bottom.y()};
+    t.widths.clear();
+    --s->table_depth;
+}
+void Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
+{
+    Emit(Place(size), {255, 255, 255}, {}, texture, a, b);
+}
+void Context::BeginChild(View name, Vec2f size)
+{
+    auto r = Place(size);
+    s->stack.push_back(s->layout);
+    PushId(name);
+    auto& p = s->panels[s->ids.back()];
+    p.save = false;
+    auto& l = s->layout;
+    l.panel = &p;
+    l.clip = Clip(r, l.clip);
+    if (p.overflow.y() > 0) s->wheel_targets.push_back({s->current, s->ids.back(), l.clip});
+    if (s->wheel_child == s->ids.back() && s->Eligible() && Contains(l.clip, s->pos))
+        p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * LineHeight() * 3, 0.f, p.overflow.y());
+    l.origin = l.bottom = l.cursor = r.position - p.scroll;
+    l.limit = l.origin + size;
+}
+void Context::EndChild()
+{
+    auto& l = s->layout;
+    l.panel->overflow.y() = std::max(0.f, l.bottom.y() - l.limit.y());
+    l.panel->scroll.y() = std::min(l.panel->overflow.y(), l.panel->scroll.y());
+    s->layout = s->stack.back();
+    s->stack.pop_back();
+    PopId();
+}
+Vec2f Context::ScrollPosition() const
+{
+    return s->layout.panel->scroll;
+}
+void Context::SetScrollPosition(Vec2f pos)
+{
+    auto& l = s->layout;
+    l.cursor += l.panel->scroll - pos;
+    l.origin += l.panel->scroll - pos;
+    l.panel->scroll = pos;
+}
+std::string Context::SaveSettings() const
+{
+    std::ostringstream out;
+    out.precision(std::numeric_limits<float>::max_digits10);
+    out << "kiki1 " << Scale() << '\n';
+    for (auto id : s->order)
+    {
+        auto& p = s->panels.at(id);
+        if (!p.save) continue;
+        auto r = p.area;
+        out << "w " << id << ' ' << r.position.x() << ' ' << r.position.y() << ' ' << r.size.x() << ' ' << r.size.y()
+            << ' ' << p.collapsed << ' ' << p.scroll.y() << '\n';
+    }
+    for (auto [id, open] : s->expanded) out << "h " << id << ' ' << open << '\n';
+    return out.str();
+}
+void Context::LoadSettings(View text)
+{
+    std::istringstream in{std::string(text)};
+    std::string version;
+    float scale{};
+    if (!(in >> version >> scale) || version != "kiki1") return;
+    SetScale(scale);
+    char tag{};
+    IdType id{};
+    while (in >> tag >> id)
+    {
+        if (tag == 'h')
+        {
+            bool open{};
+            if (!(in >> open)) return;
+            s->expanded[id] = open;
+        }
+        else if (tag == 'w')
+        {
+            Panel p;
+            Rect& r = p.area;
+            if (!(in >> r.position.x() >> r.position.y() >> r.size.x() >> r.size.y() >> p.collapsed >> p.scroll.y()))
+                return;
+            p.overflow.y() = std::max(0.f, p.scroll.y());
+            s->panels[id] = p;
+            s->Raise(id);
+        }
+        else
+            return;
+    }
+}
+}  // namespace kiki

@@ -1,0 +1,38 @@
+#pragma once
+
+#include <memory>
+
+#include "kiki/draw.hpp"
+#include "klvk/vulkan/vulkan.hpp"
+
+namespace klvk
+{
+
+class Application;
+
+class KikiRenderer final : public kiki::Font
+{
+public:
+    explicit KikiRenderer(Application& app);
+    ~KikiRenderer() override;
+
+    [[nodiscard]] edt::Vec2f Measure(std::string_view text, float pixel_size) override;
+
+    // A frame is prepared outside the rendering pass, then drawn inside its colour-only overlay pass.
+    void Upload(vk::CommandBuffer command_buffer, const kiki::DrawList& commands);
+    void Render();
+
+    // The owner keeps the view alive until all frames using it have completed.
+    [[nodiscard]] kiki::TextureId
+    RegisterTexture(vk::ImageView view, const vk::SamplerCreateInfo& sampler, bool grayscale = false);
+    void UnregisterTexture(kiki::TextureId id);
+
+    [[nodiscard]] size_t GetQuadCount() const noexcept;
+    [[nodiscard]] size_t GetDrawCallCount() const noexcept;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+}  // namespace klvk

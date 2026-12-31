@@ -80,12 +80,14 @@ ClockConfig RunConfigJson::ReadClock(const JsonReader& root)
 {
     const auto clock = root.OptionalField("clock");
     if (!clock) return {};
-    clock->EnsureKnownKeys({"mode", "fps", "step_ns", "frame_durations_ns", "imgui_frame_durations_seconds"});
+    ErrorHandling::Ensure(
+        !clock->Contains("imgui_frame_durations_seconds"),
+        "This recording uses an obsolete ImGui clock. Record a new session with Kiki.");
 
     const std::string mode = clock->Field("mode").String();
     if (mode == "recorded")
     {
-        clock->EnsureKnownKeys({"mode", "frame_durations_ns", "imgui_frame_durations_seconds"});
+        clock->EnsureKnownKeys({"mode", "frame_durations_ns"});
         ClockConfig config;
         u64 elapsed = 0;
         for (const JsonReader& duration : clock->Field("frame_durations_ns").Elements())
@@ -97,20 +99,6 @@ ClockConfig RunConfigJson::ReadClock(const JsonReader& root)
             config.frame_durations_ns.push_back(step);
         }
         ErrorHandling::Ensure(!config.frame_durations_ns.empty(), "Recorded clock requires frame durations");
-        if (const auto imgui_durations = clock->OptionalField("imgui_frame_durations_seconds"))
-        {
-            for (const JsonReader& duration : imgui_durations->Elements())
-            {
-                const float seconds = duration.Float();
-                ErrorHandling::Ensure(
-                    std::isfinite(seconds) && seconds > 0.f,
-                    "Recorded ImGui frame durations must be finite and positive");
-                config.imgui_frame_durations_seconds.push_back(seconds);
-            }
-            ErrorHandling::Ensure(
-                config.imgui_frame_durations_seconds.size() == config.frame_durations_ns.size(),
-                "Recorded application and ImGui frame durations must have equal lengths");
-        }
         return config;
     }
     clock->EnsureKnownKeys({"mode", "fps", "step_ns"});
@@ -122,7 +110,7 @@ ClockConfig RunConfigJson::ReadClock(const JsonReader& root)
         fps.has_value() != nanoseconds.has_value(),
         "Fixed clock requires exactly one of 'clock.fps' and 'clock.step_ns'");
     const u64 step_ns = nanoseconds ? nanoseconds->PositiveUInt() : StepFromFps(fps->Number(false));
-    return {.fixed_step_ns = step_ns, .frame_durations_ns = {}, .imgui_frame_durations_seconds = {}};
+    return {.fixed_step_ns = step_ns, .frame_durations_ns = {}};
 }
 
 InputConfig RunConfigJson::ReadInput(const JsonReader& value)
@@ -165,6 +153,11 @@ InputConfig RunConfigJson::ReadInput(const JsonReader& value)
             .action = value.Field("action").EnumValue(kActionNames, kActionExpectation),
         };
     }
+    else if (type == "focus_lost")
+    {
+        value.EnsureKnownKeys({"frame", "time_seconds", "time_ns", "type"});
+        result.event = FocusLostInput{};
+    }
     else if (type == "text")
     {
         value.EnsureKnownKeys({"frame", "time_seconds", "time_ns", "type", "codepoint"});
@@ -180,7 +173,7 @@ InputConfig RunConfigJson::ReadInput(const JsonReader& value)
     {
         ErrorHandling::ThrowWithMessage(
             "Unknown input type '{}' in '{}' "
-            "(expected 'mouse_move', 'mouse_button', 'mouse_scroll', 'key', or 'text')",
+            "(expected 'mouse_move', 'mouse_button', 'mouse_scroll', 'key', 'text', or 'focus_lost')",
             type,
             value.Path());
     }
@@ -292,12 +285,15 @@ void RunConfigJson::ReadExit(const JsonReader& root, RunConfig& config)
 
 RunConfig RunConfigJson::Read(const JsonReader& root, bool recording)
 {
+    ErrorHandling::Ensure(
+        !root.Contains("initial_imgui_settings"),
+        "This recording uses an obsolete ImGui layout. Record a new session with Kiki.");
     root.EnsureKnownKeys(
         {"version",
          "presentation",
          "size",
          "initial_cursor_position",
-         "initial_imgui_settings",
+         "initial_kiki_settings",
          "show_diagnostic_window",
          "clock",
          "input",
@@ -325,9 +321,9 @@ RunConfig RunConfigJson::Read(const JsonReader& root, bool recording)
     config.show_diagnostic_window = recording;
     config.framebuffer_size = ReadFramebufferSize(root);
     if (const auto show = root.OptionalField("show_diagnostic_window")) config.show_diagnostic_window = show->Bool();
-    if (const auto settings = root.OptionalField("initial_imgui_settings"))
+    if (const auto settings = root.OptionalField("initial_kiki_settings"))
     {
-        config.initial_imgui_settings = settings->String();
+        config.initial_kiki_settings = settings->String();
     }
     if (const auto position = root.OptionalField("initial_cursor_position"))
     {

@@ -1,6 +1,5 @@
-#include <imgui.h>
-
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
@@ -125,20 +124,27 @@ class Painter2dApp : public klvk::Application
         left_ear_renderer_->Render(identity);
         right_ear_renderer_->Render(identity);
 
-        if (ImGui::CollapsingHeader("Triangle"))
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Painter", {.autosize = true}))
         {
-            klvk::SimpleTypeWidget("a", triangle_a_);
-            klvk::SimpleTypeWidget("b", triangle_b_);
-            klvk::SimpleTypeWidget("c", triangle_c_);
-            ImGui::SliderFloat("line width", &triangle_line_width_, 0.f, 0.5f);
-        }
+            if (ui.Header("Triangle"))
+            {
+                ui.PushId("Triangle");
+                klvk::SimpleTypeWidget(ui, "a", triangle_a_);
+                klvk::SimpleTypeWidget(ui, "b", triangle_b_);
+                klvk::SimpleTypeWidget(ui, "c", triangle_c_);
+                ui.Slider("line width", triangle_line_width_, 0.f, 0.5f).Apply(triangle_line_width_);
+                ui.PopId();
+            }
 
-        if (ImGui::CollapsingHeader("Line"))
-        {
-            klvk::SimpleTypeWidget("a", line_a_);
-            klvk::SimpleTypeWidget("b", line_b_);
-            klvk::SimpleTypeWidget("w", line_width_);
+            if (ui.Header("Line"))
+            {
+                klvk::SimpleTypeWidget(ui, "a", line_a_);
+                klvk::SimpleTypeWidget(ui, "b", line_b_);
+                klvk::SimpleTypeWidget(ui, "w", line_width_);
+            }
         }
+        ui.EndWindow();
     }
 
 public:

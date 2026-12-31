@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "glfw_state.hpp"
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/events/event_manager.hpp"
@@ -76,6 +77,11 @@ struct Window::Impl
         CallWindowMethod<&Window::OnResize>(glfw_window, width, height);
     }
 
+    static void FocusCallback(GLFWwindow* glfw_window, int focused)
+    {
+        if (!focused) CallWindowInputMethod<&Window::OnFocusLost>(glfw_window);
+    }
+
     static void MouseCallback(GLFWwindow* glfw_window, double x, double y)
     {
         CallWindowInputMethod<&Window::OnMouseMove>(
@@ -113,10 +119,10 @@ struct Window::Impl
         (void)mods;
         const std::optional<Key> mapped = KeyFromGlfw(key);
         if (!mapped.has_value()) return;
-        CallWindowInputMethod<&Window::OnKey>(
-            glfw_window,
-            *mapped,
-            action == GLFW_RELEASE ? InputAction::Release : InputAction::Press);
+        const InputAction input = action == GLFW_RELEASE ? InputAction::Release : InputAction::Press;
+        Window* window = GetWindow(glfw_window);
+        if (!window || window->ConsumeReplayControl(*mapped, input) || !window->IsPlatformInputEnabled()) return;
+        window->OnKey(*mapped, input);
     }
 
     GLFWwindow* window = nullptr;
@@ -222,7 +228,7 @@ bool Window::IsKeyPressed(int key) const
     const std::optional<Key> mapped = KeyFromGlfw(key);
     if (mapped == Key::Escape && replay_escape_held_) return false;
     return (mapped.has_value() && IsKeyPressed(*mapped)) ||
-           (impl_->window && glfwGetKey(impl_->window, key) == GLFW_PRESS);
+           (platform_input_enabled_ && impl_->window && glfwGetKey(impl_->window, key) == GLFW_PRESS);
 }
 
 bool Window::IsKeyPressed(Key key) const
@@ -245,10 +251,7 @@ void Window::Create()
 {
     if (impl_->backend == Backend::Offscreen)
     {
-        // There is no pointer in a display-independent run. Keep cursor-driven
-        // overlays outside the logical framebuffer instead of inventing input
-        // at its top-left pixel.
-        cursor_ = {-1'000'000.f, -1'000'000.f};
+        SeedCursor(std::nullopt);
         return;
     }
 
@@ -263,9 +266,17 @@ void Window::Create()
     glfwSetMouseButtonCallback(impl_->window, Impl::MouseButtonCallback);
     glfwSetScrollCallback(impl_->window, Impl::MouseScrollCallback);
     glfwSetKeyCallback(impl_->window, Impl::KeyCallback);
+    glfwSetWindowFocusCallback(impl_->window, Impl::FocusCallback);
     glfwSetCharCallback(impl_->window, Impl::TextInputCallback);
 
     RefreshCursorPosition();
+}
+
+void Window::SeedCursor(std::optional<Vec2f> position)
+{
+    // Runs without a recorded or native pointer must not hover a widget at the origin.
+    cursor_ = position.value_or(Vec2f{-1'000'000.f, -1'000'000.f});
+    app_->GetUi().SeedCursor(cursor_);
 }
 
 void Window::RefreshCursorPosition()
@@ -274,7 +285,7 @@ void Window::RefreshCursorPosition()
     double cursor_x{};
     double cursor_y{};
     glfwGetCursorPos(impl_->window, &cursor_x, &cursor_y);
-    cursor_ = Impl::WindowToFramebuffer(impl_->window, Vec2<double>{cursor_x, cursor_y}.Cast<float>());
+    SeedCursor(Impl::WindowToFramebuffer(impl_->window, Vec2<double>{cursor_x, cursor_y}.Cast<float>()));
 }
 
 void Window::Destroy()
@@ -297,6 +308,12 @@ void Window::OnResize(int width, int height)
 
 void Window::SetPlatformInputEnabled(bool enabled) noexcept
 {
+    if (!enabled && platform_input_enabled_)
+    {
+        auto& ui = app_->GetUi();
+        ui.SetClipboardHandlers({}, {});
+        ui.SetClipboard({});
+    }
     platform_input_enabled_ = enabled;
 }
 
@@ -307,6 +324,7 @@ void Window::ResumeLiveInput()
     replay_controls_enabled_ = false;
     replay_stop_requested_ = false;
     SetPlatformInputEnabled(true);
+    if (impl_->window) GlfwState::ConnectClipboard(*this);
 }
 
 bool Window::ConsumeReplayControl(Key key, InputAction action)
@@ -323,44 +341,62 @@ bool Window::IsPlatformInputEnabled() const noexcept
     return platform_input_enabled_;
 }
 
+void Window::OnFocusLost()
+{
+    keys_.reset();
+    mouse_buttons_.reset();
+    if (input_mode_ && impl_->window && platform_input_enabled_)
+        glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    input_mode_ = false;
+    app_->GetUi().LoseFocus();
+    app_->GetEventManager().Emit(events::OnFocusLost{});
+}
+
 void Window::OnMouseMove(Vec2f new_cursor)
 {
     auto prev = cursor_;
     cursor_ = new_cursor;
+    app_->GetUi().Move(cursor_);
     app_->GetEventManager().Emit(events::OnMouseMove{.previous = prev, .current = cursor_});
 }
 
 void Window::OnMouseButton(MouseButton button, InputAction action)
 {
     mouse_buttons_.set(static_cast<size_t>(button), action == InputAction::Press);
+    app_->GetUi().Mouse(button, action == InputAction::Press);
     app_->GetEventManager().Emit(events::OnMouseButton{.button = button, .action = action});
 
     if (button != MouseButton::Right) return;
     if (action == InputAction::Press)
     {
-        if (impl_->window) glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        if (app_->GetUi().WantsMouse()) return;
+        if (impl_->window && platform_input_enabled_)
+            glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
         input_mode_ = true;
     }
     else
     {
-        if (impl_->window) glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        if (impl_->window && platform_input_enabled_) glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         input_mode_ = false;
     }
 }
 
 void Window::OnMouseScroll(float dx, float dy)
 {
+    app_->GetUi().Wheel({dx, dy});
     app_->GetEventManager().Emit(events::OnMouseScroll{.value = {dx, dy}});
 }
 
 void Window::OnKey(Key key, InputAction action)
 {
     keys_.set(static_cast<size_t>(key), action == InputAction::Press);
+    app_->GetUi().Keyboard(key, action == InputAction::Press);
     app_->GetEventManager().Emit(events::OnKey{.key = key, .action = action});
 }
 
 void Window::OnTextInput(u32 codepoint)
 {
+    app_->GetUi().Character(static_cast<char32_t>(codepoint));
     app_->GetEventManager().Emit(events::OnTextInput{.codepoint = codepoint});
 }
 

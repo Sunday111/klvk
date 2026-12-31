@@ -1,8 +1,8 @@
 #include <fmt/format.h>
-#include <imgui.h>
 
 #include <array>
 #include <edt/math/math.hpp>
+#include <kiki/ui.hpp>
 #include <optional>
 #include <string>
 
@@ -341,65 +341,71 @@ class ComputeShaderApp : public klvk::Application
 
     void RenderGui()
     {
-        ImGui::Begin("Settings");
-        camera_.Widget();
-        ImGui::SliderFloat("Camera speed", &camera_speed_, 0.1f, 20.f);
-        const std::string framerate = fmt::format("Framerate: {:.1f}", GetFramerate());
-        ImGui::TextUnformatted(framerate.c_str());
-        ImGui::SliderFloat("Time step", &time_step_, 0.f, 0.0001f, "%.6f");
-        ImGui::SliderInt("Time steps per frame", &time_steps_per_frame_, 0, 40);
-        ImGui::SliderFloat("Particle alpha", &particle_alpha_, 0.0001f, 1.f, "%.4f");
-
-        if (ImGui::CollapsingHeader("Bodies"))
+        auto& ui = GetUi();
+        if (ui.BeginWindow("Settings"))
         {
-            auto rotator_widget = [](std::string_view title, edt::Rotator& rotator)
-            {
-                if (ImGui::CollapsingHeader(title.data()))
-                {
-                    klvk::SimpleTypeWidget("yaw", rotator.yaw);
-                    klvk::SimpleTypeWidget("pitch", rotator.pitch);
-                    klvk::SimpleTypeWidget("roll", rotator.roll);
-                }
-            };
+            camera_.Widget(ui);
+            ui.Slider("Camera speed", camera_speed_, 0.1f, 20.f).Apply(camera_speed_);
+            const std::string framerate = fmt::format("Framerate: {:.1f}", GetFramerate());
+            ui.Text(framerate);
+            ui.Slider("Time step", time_step_, 0.f, 0.0001f).Apply(time_step_);
+            ui.Slider("Time steps per frame", time_steps_per_frame_, 0, 40).Apply(time_steps_per_frame_);
+            ui.Slider("Particle alpha", particle_alpha_, 0.0001f, 1.f).Apply(particle_alpha_);
 
-            for (Body& body : bodies_)
+            if (ui.Header("Bodies"))
             {
-                ImGui::PushID(&body);
-                if (ImGui::CollapsingHeader("Body"))
+                auto rotator_widget = [&ui](std::string_view title, edt::Rotator& rotator)
                 {
-                    klvk::SimpleTypeWidget("Orbit center", body.orbit_center);
-                    klvk::SimpleTypeWidget("Orbit radius", body.orbit_radius);
-                    rotator_widget("Initial rotation", body.initial_rotation);
-                    rotator_widget("Rotation per second", body.rotation_per_second);
-                    rotator_widget("Current rotation", body.rotation);
+                    if (ui.Header(title))
+                    {
+                        ui.PushId(title);
+                        klvk::SimpleTypeWidget(ui, "yaw", rotator.yaw);
+                        klvk::SimpleTypeWidget(ui, "pitch", rotator.pitch);
+                        klvk::SimpleTypeWidget(ui, "roll", rotator.roll);
+                        ui.PopId();
+                    }
+                };
+
+                for (size_t index = 0; index < bodies_.size(); ++index)
+                {
+                    auto& body = bodies_[index];
+                    ui.PushId(index);
+                    if (ui.Header("Body"))
+                    {
+                        klvk::SimpleTypeWidget(ui, "Orbit center", body.orbit_center);
+                        klvk::SimpleTypeWidget(ui, "Orbit radius", body.orbit_radius);
+                        rotator_widget("Initial rotation", body.initial_rotation);
+                        rotator_widget("Rotation per second", body.rotation_per_second);
+                        rotator_widget("Current rotation", body.rotation);
+                    }
+                    ui.PopId();
                 }
-                ImGui::PopID();
+            }
+
+            if (ui.Header("Shader"))
+            {
+                int color_function = particles_shader_->GetDefineValue<i32>(color_function_define_);
+                if (ui.Slider("COLOR_FUNCTION", color_function, 0, 2).Apply(color_function))
+                {
+                    // Applied at the start of the next frame: this frame's command
+                    // buffer still references the current pipeline.
+                    particles_shader_->SetDefineValue(color_function_define_, color_function);
+                }
             }
         }
-
-        if (ImGui::CollapsingHeader("Shader"))
-        {
-            int color_function = particles_shader_->GetDefineValue<i32>(color_function_define_);
-            if (ImGui::SliderInt("COLOR_FUNCTION", &color_function, 0, 2))
-            {
-                // Applied at the start of the next frame: this frame's command
-                // buffer still references the current pipeline.
-                particles_shader_->SetDefineValue(color_function_define_, color_function);
-            }
-        }
-        ImGui::End();
+        ui.EndWindow();
     }
 
     void HandleInput()
     {
-        if (ImGui::GetIO().WantCaptureKeyboard) return;
+        if (GetUi().WantsKeyboard()) return;
         int right = 0, forward = 0, up = 0;
-        if (ImGui::IsKeyDown(ImGuiKey_W)) ++forward;
-        if (ImGui::IsKeyDown(ImGuiKey_S)) --forward;
-        if (ImGui::IsKeyDown(ImGuiKey_D)) ++right;
-        if (ImGui::IsKeyDown(ImGuiKey_A)) --right;
-        if (ImGui::IsKeyDown(ImGuiKey_E)) ++up;
-        if (ImGui::IsKeyDown(ImGuiKey_Q)) --up;
+        if (GetWindow().IsKeyPressed(klvk::Key::W)) ++forward;
+        if (GetWindow().IsKeyPressed(klvk::Key::S)) --forward;
+        if (GetWindow().IsKeyPressed(klvk::Key::D)) ++right;
+        if (GetWindow().IsKeyPressed(klvk::Key::A)) --right;
+        if (GetWindow().IsKeyPressed(klvk::Key::E)) ++up;
+        if (GetWindow().IsKeyPressed(klvk::Key::Q)) --up;
         Vec3f delta = camera_.GetForwardAxis() * static_cast<float>(forward) +
                       camera_.GetRightAxis() * static_cast<float>(right) + camera_.GetUpAxis() * static_cast<float>(up);
         if (delta.SquaredLength() > 0.f)
@@ -410,7 +416,7 @@ class ComputeShaderApp : public klvk::Application
 
     void OnMouseMove(const klvk::events::OnMouseMove& event)
     {
-        if (!GetWindow().HasInputFocus() || !GetWindow().IsInInputMode() || ImGui::GetIO().WantCaptureMouse) return;
+        if (!GetWindow().HasInputFocus() || !GetWindow().IsInInputMode() || GetUi().WantsMouse()) return;
         const Vec2f delta = (event.current - event.previous) * 0.01f;
         const auto rotation = camera_.GetRotation();
         camera_.SetRotation(
