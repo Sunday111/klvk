@@ -9,6 +9,7 @@
 #include "kiki/ui.hpp"
 
 void TestTree();
+void TestMarkdownFeatures();
 
 namespace
 {
@@ -409,6 +410,7 @@ int main()
     {
         TestTree();
         TestInput();
+        TestMarkdownFeatures();
         TestRouting();
         TestLayout();
         TestClipping();

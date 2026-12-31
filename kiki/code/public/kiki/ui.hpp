@@ -16,15 +16,14 @@
 #include <type_traits>
 namespace kiki
 {
+namespace detail
+{
+struct EditEvent;
+}
 struct WindowOptions
 {
     Vec2f position{20, 20}, size{340, 400}, minimum{80, 50};
     bool fixed = false, collapsed = false, title = true, autosize = false, save = true;
-};
-struct Theme
-{
-    Color panel{32, 35, 43, 250}, bar{41, 46, 57}, field{49, 55, 67}, hover{65, 75, 91}, accent{37, 108, 147},
-        text{230, 233, 240};
 };
 inline std::string_view Visible(std::string_view name)
 {
@@ -43,13 +42,48 @@ struct EditResult
 };
 class Context
 {
+    friend class Tree;
+    friend class TextArea;
+    std::span<const detail::EditEvent> EditEvents() const;
+    bool WasFocused(uint64_t id) const;
+    Vec2f PressPosition() const;
+    Vec2f ReleasePosition() const;
     struct State;
     std::unique_ptr<State> s;
     using View = std::string_view;
 
 public:
     Tree tree;
-    Theme theme;
+    class StyleScope
+    {
+        friend class Context;
+        friend class Tree;
+        Context& ui_;
+        Style style_;
+        const StyleScope* previous_;
+        StyleScope(Context& ui, Style style);
+
+    public:
+        StyleScope(const StyleScope&) = delete;
+        StyleScope& operator=(const StyleScope&) = delete;
+        ~StyleScope();
+    };
+    void SetDefaultStyle(Style);
+    void SetStyleOverride(Style);
+    [[nodiscard]] Style DefaultStyle() const { return defaults_; }
+    [[nodiscard]] Style StyleOverride() const { return overrides_; }
+    [[nodiscard]] StyleScope WithStyle(Style style) { return {*this, std::move(style)}; }
+    template <class T>
+    [[nodiscard]] T Get(const StyleKey<T>& key) const
+    {
+        for (auto* p = scope_; p; p = p->previous_)
+            if (auto* local = p->style_.Find(key)) return *local;
+        if (key.id_ < values_.size())
+            if (auto* value = std::any_cast<T>(&values_[key.id_])) return *value;
+        return key.fallback_;
+    }
+    [[nodiscard]] float Pixels(const StyleKey<float>& key) const { return Get(key) * Scale(); }
+
     Context();
     ~Context();
     void SetFont(Font&);
@@ -160,7 +194,10 @@ public:
     void SetScrollPosition(Vec2f);
     uint64_t Id(View) const;
     Rect Item(View);
+    float ItemWidth() const;
+    Rect Reserve(float height);
     bool Interact(uint64_t, Rect);
+    bool InteractRegions(uint64_t, std::span<const Rect>);
     bool Held(uint64_t) const;
     bool Focused(uint64_t) const;
     bool Pressed(uint64_t) const;
@@ -170,10 +207,20 @@ public:
     void Fill(Rect, Color);
     void Line(Vec2f start, Vec2f end, Color color, float width = 1.f);
     void Border(Rect bounds, Color color, float width = 1.f);
-    void Label(Rect, View, Color = {230, 233, 240});
+    void Label(Rect, View, Color);
+    void Label(Rect r, View text) { Label(r, text, Get(style::Text)); }
+    void DrawText(Rect, View, Color);
     View Characters() const;
 #include "edit.inl"
 private:
+    Style defaults_, overrides_;
+    const StyleScope* scope_{};
+    std::vector<std::any> values_;
+    void SetStyles(Style defaults, Style overrides);
+    float PixelSize() const;
+    float ItemHeight() const;
+    float ConstrainWidth(float width);
+    void RestoreWidth(float limit);
     std::string combo_title_;
     Rect Place(Vec2f);
     void Emit(Rect, Color, View = {}, TextureId = {}, Vec2f = {0, 0}, Vec2f = {1, 1});

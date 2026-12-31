@@ -18,6 +18,35 @@ void Widget::InvalidateLayout()
     for (auto* node = this; node && !node->dirty_; node = node->parent_) node->dirty_ = true;
 }
 
+void Widget::UpdatePreferredSize(Vec2f size)
+{
+    if (width_ > 0.f) size.x() = width_;
+    if (measured_ == size) return;
+    measured_ = size;
+    if (parent_) parent_->InvalidateLayout();
+}
+
+void Tree::InvalidateSubtree(Widget& widget)
+{
+    widget.dirty_ = true;
+    for (auto index : widget.children_) InvalidateSubtree(*slots_[index].value);
+}
+void Widget::SetStyleOverride(Style style)
+{
+    if (!style_.SameLayout(style))
+    {
+        InvalidateLayout();
+        if (tree_) tree_->InvalidateSubtree(*this);
+    }
+    style_ = std::move(style);
+}
+
+Tree& Container::GetTree()
+{
+    if (!tree_) throw std::logic_error("The container must be attached to a tree");
+    return *tree_;
+}
+
 void Widget::SetVisible(bool visible)
 {
     if (visible_ == visible) return;
@@ -49,17 +78,33 @@ void Container::Paint(Context& ui)
 {
     DrawChildren(ui);
 }
-void Container::DrawChildren(Context& ui, bool horizontal)
+void Container::DrawChildren(Context& ui, bool horizontal, float gap)
 {
-    tree_->Draw(ui, *this, horizontal);
+    tree_->Draw(ui, *this, horizontal, false, gap);
 }
 Vec2f Container::Measure(Context&)
 {
     return MeasureChildren();
 }
-Vec2f Container::MeasureChildren(bool horizontal)
+Vec2f Container::MeasureChildren(bool horizontal, float gap)
 {
-    return tree_->MeasureChildren(*this, horizontal);
+    return tree_->MeasureChildren(*this, horizontal, {}, gap);
+}
+Vec2f Column::Measure(Context& ui)
+{
+    return MeasureChildren(false, gap_ ? ui.Pixels(*gap_) : 0.f);
+}
+void Column::Paint(Context& ui)
+{
+    DrawChildren(ui, false, gap_ ? ui.Pixels(*gap_) : 0.f);
+}
+Vec2f Separator::Measure(Context& ui)
+{
+    return {0, ui.Pixels(style::SeparatorThickness)};
+}
+void Separator::Paint(Context& ui)
+{
+    ui.Separator();
 }
 
 Window::Window(std::string_view label) : Window(label, WindowOptions{}) {}
@@ -75,7 +120,11 @@ WindowOptions& Window::Options() noexcept
 }
 void Window::Paint(Context& ui)
 {
-    if (ui.BeginWindow(GetLabel(), *options_)) DrawChildren(ui);
+    if (ui.BeginWindow(GetLabel(), *options_))
+    {
+        if (std::exchange(reset_scroll_, false)) ui.SetScrollPosition({});
+        DrawChildren(ui);
+    }
     ui.EndWindow();
 }
 Grid::Grid(std::vector<float> column_weights) : weights_(std::move(column_weights))
@@ -235,6 +284,7 @@ void Tree::Measure(Context& ui, Widget& widget)
 {
     if (!widget.dirty_ || !widget.visible_ || slots_[widget.slot_].retired) return;
     // Measure callbacks may append children. Defer those children and preserve the resulting invalidation.
+    auto scope = ui.WithStyle(widget.style_);
     widget.dirty_ = false;
     const size_t count = widget.children_.size();
     for (size_t i = 0; i < count; ++i) Measure(ui, *slots_[widget.children_[i]].value);
@@ -244,15 +294,18 @@ void Tree::Measure(Context& ui, Widget& widget)
     ++stats_.measured;
 }
 
-Vec2f Tree::MeasureChildren(Widget& parent, bool horizontal, std::span<const float> weights)
+Vec2f Tree::MeasureChildren(Widget& parent, bool horizontal, std::span<const float> weights, float gap)
 {
     Vec2f result{};
     float row_height = 0;
     size_t column = 0;
+    bool first = true;
     for (auto index : parent.children_)
     {
         const auto& child = *slots_[index].value;
         if (!child.visible_ || slots_[index].retired) continue;
+        if (!first) result.y() += gap;
+        first = false;
         const Vec2f size = child.PreferredSize();
         if (!weights.empty())
         {
@@ -276,7 +329,7 @@ Vec2f Tree::MeasureChildren(Widget& parent, bool horizontal, std::span<const flo
     }
     return result;
 }
-void Tree::Draw(Context& ui, Widget& parent, bool horizontal, bool table)
+void Tree::Draw(Context& ui, Widget& parent, bool horizontal, bool table, float gap)
 {
     const size_t count = parent.children_.size();
     bool first = true;
@@ -286,6 +339,8 @@ void Tree::Draw(Context& ui, Widget& parent, bool horizontal, bool table)
         auto& slot = slots_[index];
         Widget& child = *slot.value;
         if (slot.retired || !child.visible_) continue;
+        auto scope = ui.WithStyle(child.style_);
+        if (!first && gap > 0) ui.Space(gap);
         if (horizontal && !first) ui.SameLine();
         if (table && !first) ui.NextColumn();
         first = false;
@@ -293,8 +348,18 @@ void Tree::Draw(Context& ui, Widget& parent, bool horizontal, bool table)
         ui.PushId(slot.generation);
         const bool disabled = !child.enabled_;
         if (disabled) ui.BeginDisabled();
-        if (child.width_ > 0.f) ui.SetNextWidth(child.width_);
-        child.Paint(ui);
+        if (child.width_ > 0.f && dynamic_cast<Container*>(&child))
+        {
+            float limit = ui.ConstrainWidth(child.width_);
+            child.Paint(ui);
+            ui.RestoreWidth(limit);
+        }
+        else
+        {
+            if (child.width_ > 0.f) ui.SetNextWidth(child.width_);
+            child.Paint(ui);
+            if (child.width_ > 0.f) ui.SetNextWidth(0);
+        }
         ++stats_.painted;
         if (disabled) ui.EndDisabled();
         ui.PopId();
@@ -306,10 +371,24 @@ void Tree::UpdateAndDraw(Context& ui)
     if (drawing_) throw std::logic_error("Recursive tree update");
     stats_ = {};
     if (roots_.empty()) return;
-    if (extent_ != ui.Size() || !std::equal_to<float>{}(line_height_, ui.LineHeight()))
+    // A caller may wrap EndFrame in an immediate style scope.
+    bool changed = false;
+    size_t depth = 0;
+    for (auto* scope = ui.scope_; scope; scope = scope->previous_)
+    {
+        if (scope->style_.SameLayout({})) continue;
+        if (depth == outer_styles_.size()) outer_styles_.emplace_back();
+        changed |= !outer_styles_[depth].SameLayout(scope->style_);
+        outer_styles_[depth++] = scope->style_;
+    }
+    changed |= depth != outer_styles_.size();
+    outer_styles_.resize(depth);
+    if (changed || extent_ != ui.Size() || !std::equal_to<float>{}(pixel_size_, ui.PixelSize()) ||
+        !std::equal_to<float>{}(line_height_, ui.LineHeight()))
     {
         extent_ = ui.Size();
         line_height_ = ui.LineHeight();
+        pixel_size_ = ui.PixelSize();
         InvalidateLayout();
     }
     drawing_ = true;
@@ -323,6 +402,7 @@ void Tree::UpdateAndDraw(Context& ui)
             if (slot.retired || !root.visible_) continue;
             Measure(ui, root);
             if (slots_[root.slot_].retired || !root.visible_) continue;
+            auto scope = ui.WithStyle(root.style_);
             const bool disabled = !root.enabled_;
             if (disabled) ui.BeginDisabled();
             root.Paint(ui);

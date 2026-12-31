@@ -33,7 +33,7 @@ the `klvk` module; the repository's examples are available to any YAE project th
 | [Image processing](documentation/image-decoding.md) | CPU decoding of PNG, JPEG and diagnostic PPM images, plus PNG encoding. |
 | [Shaders](documentation/shaders.md) | Slang source layout, compilation cache, reflection, and specialization constants. |
 | [Input, events, and timers](documentation/input-events-timers.md) | Typed events, subscription lifetime, input vocabulary, and scheduling. |
-| [Kiki UI](documentation/kiki.md) | Widget ownership, interaction, editing, layout, and rendering. |
+| [Kiki UI](documentation/kiki.md) | Widgets, [default style](klvk/content/kiki/style.json), [live Markdown editor](documentation/kiki.md#markdown), layout and rendering. |
 | [Text and utilities](documentation/text-and-utilities.md) | Fonts, glyph atlases, cameras, procedural data, and numeric aliases. |
 | [Run commands and diagnostics](documentation/diagnostics.md) | Deterministic runs, input recording and replay, captures, video, checkpoints, and profiling. |
 | [Examples](documentation/examples.md) | What each example demonstrates and how to choose a starting point. |
