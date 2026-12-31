@@ -94,7 +94,7 @@ void TestTessellationReflection(const std::filesystem::path& cache)
 {
     std::filesystem::path repository = std::filesystem::path{__FILE__}.parent_path();
     for (size_t i = 0; i != 4; ++i) repository = repository.parent_path();
-    const auto sources = repository / "klvk/content/shaders/klvk";
+    const auto sources = repository / "tests/shader_cache/fixtures";
     const std::array paths{
         sources / "curve2d.vert.slang",
         sources / "curve2d.hull.slang",

@@ -6,6 +6,7 @@
 
 #include "fractal_diagnostic_config.hpp"
 #include "fractal_settings.hpp"
+#include "graphics_utils.hpp"
 #include "klvk/application.hpp"
 #include "klvk/ui/value_combo.hpp"
 
@@ -14,7 +15,8 @@ namespace klvk::events
 class OnMouseScroll;
 }
 
-class FractalRenderer;
+class SimpleCpuRenderer;
+class SimpleGpuRenderer;
 class InterpolationWidget;
 
 class FractalApp : public klvk::Application
@@ -29,13 +31,15 @@ public:
 
     void HandleInput();
 
-    void BeforeSwapchainRender(vk::CommandBuffer command_buffer) override;
     void Tick() override;
 
     void OnMouseScroll(const klvk::events::OnMouseScroll& event);
     [[nodiscard]] std::vector<edt::Vec4u8> CaptureScreenshot() const;
 
-    std::unique_ptr<FractalRenderer> renderer_;
+    klvk::rhi::Graphics graphics_{*this};
+    FractalPalette palette_{kMaxIterations};
+    std::unique_ptr<SimpleGpuRenderer> gpu_;
+    std::unique_ptr<SimpleCpuRenderer> cpu_;
     std::unique_ptr<InterpolationWidget> interpolation_widget_;
 
     std::unique_ptr<klvk::events::IEventListener> event_listener_;
@@ -52,18 +56,6 @@ public:
     void ApplyDiagnosticConfig();
     void UpdateAnimation();
 
-    template <typename T>
-    [[nodiscard]] static std::unique_ptr<FractalRenderer> RendererFactoryFn(
-        klvk::Application& app,
-        size_t num_iterations)
-    {
-        return std::make_unique<T>(app, num_iterations);
-    }
-
-    using RendererFactory = std::unique_ptr<FractalRenderer> (*)(klvk::Application& app, size_t iterations);
-    klvk::ValueCombo<RendererFactory> renderer_combo_{"Renderer"};
-
-    // The current renderer's commands are already recorded into this frame's command
-    // buffer when the combo changes, so the swap is deferred to the next frame.
-    RendererFactory pending_renderer_factory_ = nullptr;
+    using Renderer = FractalDiagnosticConfig::Renderer;
+    klvk::ValueCombo<Renderer> renderer_combo_{"Renderer"};
 };

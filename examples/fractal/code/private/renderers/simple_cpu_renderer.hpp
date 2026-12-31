@@ -1,51 +1,25 @@
 #pragma once
 
-#include <vector>
-
 #include "../graphics_utils.hpp"
-#include "fractal_renderer.hpp"
-#include "klvk/camera/camera_2d.hpp"
-#include "klvk/shader/shader.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/pipeline_layout.hpp"
 
-VK_DEFINE_HANDLE(VmaAllocation)
-
-class SimpleCpuRenderer : public FractalRenderer
+class SimpleCpuRenderer
 {
 public:
-    SimpleCpuRenderer(klvk::Application& app, size_t max_iterations);
-    ~SimpleCpuRenderer() noexcept override;
-
-    void PrepareFrame(vk::CommandBuffer command_buffer, const FractalSettings& settings) override;
-    void Render(vk::CommandBuffer command_buffer, const FractalSettings& settings) override;
-    void ApplySettings(const FractalSettings& settings) override;
+    SimpleCpuRenderer(klvk::rhi::Graphics& graphics, const std::filesystem::path& shaders);
+    void Render(klvk::rhi::Graphics& graphics, const FractalSettings& settings, const FractalPalette& palette);
 
 private:
-    void DestroyImage();
-
-    klvk::Application* app_ = nullptr;
-    size_t max_iterations{};
-    klvk::RenderTransforms2d render_transforms_;
-
-    std::vector<edt::Vec3f> pallette;
-    std::vector<edt::Vec4u8> image_buffer_;
-
-    edt::Vec2<size_t> image_size_{};
-    vk::Image image_ = nullptr;
-    VmaAllocation image_allocation_ = nullptr;
-    vk::UniqueImageView image_view_;
-    vk::UniqueSampler sampler_;
-    bool image_initialized_ = false;
-
-    std::array<klvk::GpuBuffer, klvk::Application::kFramesInFlight> staging_buffers_{};
-
-    klvk::Shader fullscreen_shader_;
-    klvk::Shader textured_quad_shader_;
-    vk::UniqueDescriptorSetLayout set_layout_;
-    klvk::DescriptorSetLayoutDescription set_layout_description_;
-    vk::UniqueDescriptorPool descriptor_pool_;
-    vk::DescriptorSet descriptor_set_ = nullptr;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    struct ImageInputs
+    {
+        edt::Mat3f screen_to_world{};
+        edt::Vec2u32 resolution{};
+        edt::Vec2f constant{};
+        edt::Vec2f power{};
+        uint64_t palette_id{};
+        bool operator==(const ImageInputs&) const = default;
+    };
+    ImageInputs previous_{};
+    std::vector<edt::Vec4u8> pixels_;
+    klvk::rhi::Texture texture_;
+    klvk::rhi::Pipeline pipeline_;
 };

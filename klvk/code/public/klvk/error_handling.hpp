@@ -5,6 +5,7 @@
 
 #include <cpptrace/cpptrace.hpp>
 #include <exception>
+#include <iostream>
 #include <utility>
 
 namespace klvk
@@ -63,16 +64,16 @@ public:
         }
         catch (const cpptrace::exception& exception)
         {
-            fmt::print(red_fg, "Unhandled exception: {}\n", exception.message());
-            exception.trace().print();
+            fmt::print(stderr, red_fg, "Unhandled exception: {}\n", exception.message());
+            exception.trace().print(std::cerr);
         }
         catch (const std::exception& exception)
         {
-            fmt::print(red_fg, "Unhandled exception: {}\n", exception.what());
+            fmt::print(stderr, red_fg, "Unhandled exception: {}\n", exception.what());
         }
         catch (...)
         {
-            fmt::print(red_fg, "Unhandled exception of unknown type\n");
+            fmt::print(stderr, red_fg, "Unhandled exception of unknown type\n");
         }
 
         return 1;

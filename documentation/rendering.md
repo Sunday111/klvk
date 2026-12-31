@@ -1,9 +1,54 @@
 # Rendering and Resources
 
-klvk exposes Vulkan-Hpp handles and command-buffer operations. Its rendering layer concentrates on ownership, common
-construction patterns, shader-interface validation, and integration with the application frame.
+## Choosing a backend
 
-## Graphics pipelines
+Use the same executable for both APIs. Automatic startup tries hardware Vulkan, hardware OpenGL,
+software Vulkan and software OpenGL, in that order. An explicit API selection has no fallback.
+A failure after the application starts creating resources ends the run. There is no live backend switch.
+
+```sh
+yae run klvk_minimal_quad_example -- --klvk graphics --json
+yae run klvk_minimal_quad_example -- --klvk run --api opengl
+yae run klvk_minimal_quad_example -- --klvk run --api vulkan --features wireframe=disabled
+```
+
+A standalone application can ship `content/rendering/<executable-stem>.json`. Applications can supply a project-specific file through `RunArguments::rendering_path`.
+
+```json
+{"version": 1, "backend": "auto", "features": {"depth": "required", "wireframe": "disabled"}}
+```
+
+A saved run's rendering block supersedes the project file. `--safe-graphics` ignores both.
+Explicit command options apply last. Application requirements always apply. Use
+`GetGraphicsRequirements()` for hard constraints such as a CUDA application's Vulkan requirement.
+For optional work check `GetResolution().Enabled(feature)` before allocating resources.
+`GetCapabilities()` also reports physical support, limits and format use. The standalone
+`klvk_rhi` policy module handles settings, resolution and reports without either driver.
+
+## Drawing
+
+Include `<klvk/rhi/graphics.hpp>` and keep a `klvk::rhi::Graphics gpu_{*this};` in the application.
+Create pipelines and textures after base initialization. Bind a pipeline before its inputs.
+See [minimal quad](../examples/minimal_quad/code/private/minimal_quad_example.cpp) for constants
+and [two textures](../examples/two_textures/code/private/two_textures_example.cpp) for sampled inputs.
+
+- Use display pipelines in `Tick`. Enable the corresponding depth and stencil attachments before
+  pipeline creation and keep the attachment configuration stable.
+- For offscreen passes, use `CreateTarget`, `BeginTarget` and `EndTarget` in
+  `BeforeSwapchainRender`. Match the pipeline target format to the texture.
+- Use `rhi::VertexStream` for frequently rewritten vertices. Resource retention protects object
+  lifetime, not the contents of a buffer rewritten while an earlier draw still needs them.
+- `rhi::ComputePipeline` accepts a writable storage/vertex buffer at binding zero. Dispatch before
+  the display pass. See the [particle example](../examples/compute_shader).
+- Capture coordinates start at the upper left. OpenGL readback is synchronous. Vulkan transfers
+  use the frame fences. Raster edges, filtering and floating-point results can differ between drivers.
+
+## Vulkan extension
+
+Include `<klvk/rhi/vulkan.hpp>` for the native device and command buffer. The following
+sections describe lower-level facilities used by the Vulkan backend.
+
+## Native Vulkan graphics pipelines
 
 `GraphicsPipelineBuilder` starts with practical dynamic-rendering defaults: triangle-list topology, filled polygons,
 no culling, blending, depth, or stencil, dynamic viewport and scissor, and one presentation-format color attachment.
@@ -32,13 +77,13 @@ Shader-file helpers load reflected stages through the device cache. `Stages` acc
 enough for immutable resources; use `Application::kFramesInFlight` sets when each points at frame-local buffers.
 
 ```cpp
-descriptors_ = klvk::DescriptorSets::Builder(GetDeviceContext())
+descriptors_ = klvk::DescriptorSets::Builder(Vulkan().GetDeviceContext())
                    .Binding(0, vk::DescriptorType::eUniformBuffer, vk::ShaderStageFlagBits::eVertex)
                    .Binding(1, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
                    .Build(klvk::Application::kFramesInFlight);
 
 const auto layout_view = descriptors_.GetLayoutView();
-pipeline_layout_ = klvk::PipelineLayout(GetDeviceContext(), std::span{&layout_view, 1});
+pipeline_layout_ = klvk::PipelineLayout(Vulkan().GetDeviceContext(), std::span{&layout_view, 1});
 ```
 
 `WriteBuffer` and `WriteImage` update bindings using the type declared by the builder. Image arrays select their slot
@@ -104,7 +149,13 @@ with stencil-then-cover passes.
 
 ## Higher-level renderers
 
-`CurveRenderer2d` batches filled or stroked 2D curve geometry, while `InstancedSpriteRenderer2d` draws many textured
-quads from per-instance data. Both integrate with `Application` formats and frame resources but still expose the
-command-buffer boundary. Their corresponding `curve`, `painter2d`, `curve_fractal`, and `falling_sand` examples show
-the intended data flow.
+Construct `InstancedSpriteRenderer2d` with a `rhi::Graphics&` for solid quads, or supply dimensions and
+an R8 coverage mask. Add instances with `Add`, then call `Render` with the world-to-view transform.
+`Clear` resets the CPU list for the next batch. The [painter](../examples/painter2d/code/private/painter2d_example.cpp)
+shows how to combine several masks.
+
+`CurveRenderer2d` subdivides Catmull–Rom curves on the CPU according to projected segment length. Each
+segment becomes one instanced quad with distance-based coverage. `Union` uses maximum blending over black,
+while `Accumulate` uses premultiplied alpha over the current target. `DrawBatch` preserves curve order
+in one draw. Use the same graphics object to begin the target and submit the curves, as in
+[curve fractal](../examples/curve_fractal/code/private/curve_fractal_example.cpp).

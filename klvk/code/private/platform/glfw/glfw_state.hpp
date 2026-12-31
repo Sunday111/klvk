@@ -2,6 +2,8 @@
 
 #include "edt/math/matrix.hpp"
 
+struct GLFWwindow;
+
 namespace klvk
 {
 
@@ -12,8 +14,10 @@ class GlfwState
 public:
     ~GlfwState();
 
+    [[nodiscard]] static GLFWwindow* Handle(const Window& window) noexcept;
     void Initialize();
     void Uninitialize();
+    void ConfigureForOpenGL(bool hidden);
     [[nodiscard]] bool ConfigureForVulkan(bool hidden);
     [[nodiscard]] bool IsVulkanSupported() const;
     [[nodiscard]] edt::Vec2f GetPrimaryMonitorContentScale() const;

@@ -32,6 +32,14 @@ public:
         std::optional<u64> checkpoint_frame,
         std::optional<u64> video_frame);
 
+    void ProcessPixels(
+        edt::Vec2<u32> size,
+        std::vector<std::byte> pixels,
+        bool bgra,
+        std::span<const CaptureConfig> outputs,
+        std::optional<u64> checkpoint_frame,
+        std::optional<u64> video_frame,
+        DiagnosticVideoRecorder& video);
     void ProcessCompletedFrame(size_t frame_in_flight, DiagnosticVideoRecorder& video);
     void ProcessAllCompleted(DiagnosticVideoRecorder& video);
 

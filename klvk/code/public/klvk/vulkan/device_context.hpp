@@ -1,11 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "klvk/integral_aliases.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk_rhi/policy.hpp"
 
 VK_DEFINE_HANDLE(VmaAllocator)
 
@@ -32,6 +34,9 @@ public:
         std::string app_name = "klvk";
         bool enable_validation = kDebugBuild;
         bool enable_synchronization_validation = kDebugBuild;
+        rhi::RenderingSettings rendering{};
+        rhi::Requirements requirements{};
+        std::function<bool(const rhi::DeviceCapabilities&)> accept_adapter{};
     };
 
     explicit DeviceContext(Window* presentation_window);
@@ -40,6 +45,7 @@ public:
     DeviceContext(DeviceContext&&) = delete;
     ~DeviceContext();
 
+    [[nodiscard]] rhi::DeviceCapabilities GetCapabilities() const { return capabilities_; }
     [[nodiscard]] vk::Instance GetInstance() const noexcept { return instance_.get(); }
     [[nodiscard]] vk::SurfaceKHR GetSurface() const noexcept { return surface_.get(); }
     [[nodiscard]] vk::PhysicalDevice GetPhysicalDevice() const noexcept { return physical_device_; }
@@ -49,11 +55,17 @@ public:
     [[nodiscard]] VmaAllocator GetAllocator() const noexcept { return allocator_; }
 
     // True when the geometryShader feature was available and enabled on the device.
-    [[nodiscard]] bool IsGeometryShaderEnabled() const noexcept { return geometry_shader_enabled_; }
+    [[nodiscard]] bool IsGeometryShaderEnabled() const noexcept { return resolution_.Enabled(rhi::Feature::Geometry); }
 
     // True when the tessellationShader feature was available and enabled on the device.
-    [[nodiscard]] bool IsTessellationShaderEnabled() const noexcept { return tessellation_shader_enabled_; }
-    [[nodiscard]] bool IsFillModeNonSolidEnabled() const noexcept { return fill_mode_non_solid_enabled_; }
+    [[nodiscard]] bool IsTessellationShaderEnabled() const noexcept
+    {
+        return resolution_.Enabled(rhi::Feature::Tessellation);
+    }
+    [[nodiscard]] bool IsFillModeNonSolidEnabled() const noexcept
+    {
+        return resolution_.Enabled(rhi::Feature::Wireframe);
+    }
 
     // True when VK_KHR_external_memory_fd was available and enabled, which lets device
     // memory allocated here be exported as an opaque fd and imported by an external API.
@@ -85,10 +97,12 @@ private:
 
     void CreateInstance(const Settings& settings, const Window* presentation_window);
     void CreateDebugMessenger();
-    void PickPhysicalDevice();
+    void PickPhysicalDevice(const Settings& settings);
     void CreateDevice();
     void CreateAllocator();
 
+    rhi::DeviceCapabilities capabilities_;
+    rhi::Resolution resolution_;
     vk::UniqueInstance instance_;
     vk::UniqueDebugUtilsMessengerEXT debug_messenger_;
     vk::UniqueSurfaceKHR surface_;
@@ -98,9 +112,6 @@ private:
     u32 graphics_queue_family_ = 0;
     VmaAllocator allocator_ = nullptr;
     vk::UniqueCommandPool one_time_pool_;
-    bool geometry_shader_enabled_ = false;
-    bool tessellation_shader_enabled_ = false;
-    bool fill_mode_non_solid_enabled_ = false;
     bool external_memory_fd_enabled_ = false;
     bool presentation_enabled_ = false;
     std::unique_ptr<ShaderCacheManager> shader_cache_;

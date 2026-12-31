@@ -1,6 +1,7 @@
 #include <fmt/core.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -262,6 +263,30 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         "application-only arguments started a configured run");
     Ensure(plain.application_arguments.Get("--size") == "128", "application arguments lost");
 
+    using klvk::rhi::Backend;
+    using klvk::rhi::Feature;
+    using klvk::rhi::Policy;
+    Ensure(!plain.api && plain.feature_overrides.empty(), "application arguments overrode graphics defaults");
+    const auto probe =
+        parse({"--klvk", "graphics", "--json", "--api=auto", "--features", "wireframe=disabled,depth=required"});
+    Ensure(
+        probe.graphics_probe && probe.graphics_json && !probe.config && probe.api == Backend::Auto,
+        "graphics probe started a run or lost its options");
+    Ensure(
+        probe.feature_overrides.size() == 2 &&
+            std::ranges::find(probe.feature_overrides, std::pair{Feature::Wireframe, Policy::Disabled}) !=
+                probe.feature_overrides.end() &&
+            std::ranges::find(probe.feature_overrides, std::pair{Feature::Depth, Policy::Required}) !=
+                probe.feature_overrides.end(),
+        "graphics feature options lost");
+    reject({"--klvk", "run", "--api", "unknown"});
+    reject({"--klvk", "run", "--features", "unknown=required"});
+    reject({"--klvk", "run", "--features", "depth=unknown"});
+    reject({"--klvk", "run", "--features", "depth=auto,depth=disabled"});
+    reject({"--klvk", "run", "--features", "depth=required,"});
+    reject({"--klvk", "run", "--features", "depth"});
+    reject({"--klvk", "run", "--json"});
+
     const auto combined = parse({"--help"});
     Ensure(
         !combined.config && combined.help.contains("--size COUNT") && combined.help.contains("--klvk record"),
@@ -313,6 +338,38 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         "clock":{"mode":"fixed","fps":50}, "exit":{"frame":3},
         "captures":[{"frame":1,"path":"first.ppm"}], "application":{"seed":7}
     })");
+    auto recording = klvk::LoadRunConfig(root / "session.json", root);
+    auto& settings = recording.rendering.emplace();
+    settings.backend = Backend::OpenGL;
+    settings[Feature::Wireframe] = Policy::Disabled;
+    Write(root / "graphics.json", klvk::RunConfigToJson(recording).dump());
+    const auto recorded = parse({"--klvk", "replay", "graphics.json"});
+    Ensure(
+        recorded.config->rendering == settings && !recorded.api && recorded.feature_overrides.empty(),
+        "recorded graphics settings were lost");
+    const auto override_api =
+        parse({"--klvk", "replay", "graphics.json", "--api", "vulkan", "--features", "wireframe=auto"});
+    Ensure(
+        override_api.api == Backend::Vulkan &&
+            std::ranges::find(override_api.feature_overrides, std::pair{Feature::Wireframe, Policy::Auto}) !=
+                override_api.feature_overrides.end(),
+        "CLI did not override recorded graphics settings");
+    const auto safe = parse({"--klvk", "replay", "graphics.json", "--safe-graphics", "--api=auto"});
+    Ensure(
+        safe.safe_graphics && !safe.config->rendering && safe.api == Backend::Auto && safe.feature_overrides.empty(),
+        "safe mode ignored explicit options or reapplied saved policies");
+    auto outdated = klvk::RunConfigToJson(recording);
+    outdated["rendering"]["backend"] = "retired";
+    Write(root / "outdated.json", outdated.dump());
+    reject({"--klvk", "replay", "outdated.json"});
+    const auto recovered = parse({"--klvk", "replay", "outdated.json", "--safe-graphics", "--api=opengl"});
+    Ensure(
+        !recovered.config->rendering && recovered.api == Backend::OpenGL &&
+            recovered.config->application.at("seed") == 7 && recovered.config->exit.frame == 3,
+        "safe mode failed to recover a recording with obsolete graphics settings");
+    outdated["size"] = "invalid";
+    Write(root / "invalid-size.json", outdated.dump());
+    reject({"--klvk", "replay", "invalid-size.json", "--safe-graphics"});
     const auto watch = parse({"--klvk", "replay", "session.json"});
     Ensure(
         watch.replay && watch.config && watch.config->presentation == klvk::Presentation::Visible &&

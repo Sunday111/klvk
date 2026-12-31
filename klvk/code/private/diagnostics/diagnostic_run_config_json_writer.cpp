@@ -160,6 +160,7 @@ nlohmann::json RunConfigJson::Write(const RunConfig& config)
     }
     if (!exit.empty()) result["exit"] = std::move(exit);
 
+    if (config.rendering) result["rendering"] = nlohmann::json::parse(rhi::SerializeSettings(*config.rendering));
     if (!config.application.empty()) result["application"] = config.application;
     return result;
 }

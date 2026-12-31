@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <vector>
@@ -34,6 +35,8 @@ public:
     void RestoreLiveInput();
     [[nodiscard]] bool NeedsReadback(bool include_ui) const noexcept;
 
+    // Packed RGBA8, first row at the top. Captures are consumed before returning.
+    void RecordRgba(bool include_ui, edt::Vec2<u32> extent, std::vector<std::byte> pixels);
     bool RecordReadback(
         DeviceContext& context,
         vk::CommandBuffer command_buffer,

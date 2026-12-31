@@ -10,13 +10,9 @@
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/mesh/procedural_mesh_generator.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/ui/simple_type_widget.hpp"
 #include "klvk/ui/transform_widget.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
@@ -40,36 +36,23 @@ class CubeApp : public klvk::Application
         GetWindow().SetSize(1000, 1000);
         GetWindow().SetTitle("Cube");
 
-        klvk::DeviceContext& context = GetDeviceContext();
         const auto mesh = klvk::ProceduralMeshGenerator::GenerateCubeMesh();
         index_count_ = static_cast<u32>(mesh.indices.size());
-        vertex_buffer_ = klvk::GpuBuffer(
-            context,
-            vk::BufferUsageFlagBits::eVertexBuffer,
-            mesh.vertices.size() * sizeof(mesh.vertices.front()),
-            true);
+        vertex_buffer_ = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, std::span{mesh.vertices}.size_bytes());
         vertex_buffer_.Write(std::as_bytes(std::span{mesh.vertices}));
-        index_buffer_ = klvk::GpuBuffer(
-            context,
-            vk::BufferUsageFlagBits::eIndexBuffer,
-            mesh.indices.size() * sizeof(mesh.indices.front()),
-            true);
+        index_buffer_ = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Index, std::span{mesh.indices}.size_bytes());
         index_buffer_.Write(std::as_bytes(std::span{mesh.indices}));
 
-        const vk::PushConstantRange push_constant_range =
-            vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eVertex).setSize(sizeof(PushConstants));
-        pipeline_layout_ = klvk::PipelineLayout{context, {}, std::span{&push_constant_range, 1}};
-
-        const std::filesystem::path shader_dir = GetShaderDir() / "just_color_3d";
-        pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                        .Layout(pipeline_layout_)
-                        .VertexShaderFile(shader_dir / "just_color_3d.vert.slang")
-                        .FragmentShaderFile(shader_dir / "just_color_3d.frag.slang")
-                        .Topology(mesh.topology)
-                        .CullMode(vk::CullModeFlagBits::eBack, vk::FrontFace::eClockwise)
-                        .VertexBinding(0, sizeof(edt::Vec3f), vk::VertexInputRate::eVertex)
-                        .VertexAttribute(0, 0, vk::Format::eR32G32B32Sfloat, 0)
-                        .Build();
+        const auto shader_dir = GetShaderDir() / "just_color_3d";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "just_color_3d.vert.slang",
+            .fragment = shader_dir / "just_color_3d.frag.slang",
+            .bindings = {{0, sizeof(edt::Vec3f)}},
+            .attributes = {{0, 0, klvk::rhi::VertexFormat::Float3, 0}},
+            .constant_bytes = sizeof(PushConstants),
+            .topology = mesh.topology,
+            .cull_clockwise = true,
+        });
     }
 
     void Tick() override
@@ -89,19 +72,11 @@ class CubeApp : public klvk::Application
             push_constants.transform_columns[column] = transform.GetColumn(column);
         }
 
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const vk::Buffer vertex_buffer = vertex_buffer_.GetHandle();
-        constexpr vk::DeviceSize offset = 0;
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.bindVertexBuffers(0, std::span{&vertex_buffer, 1}, std::span{&offset, 1});
-        command_buffer.bindIndexBuffer(index_buffer_.GetHandle(), 0, vk::IndexType::eUint32);
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(push_constants),
-            &push_constants);
-        command_buffer.drawIndexed(index_count_, 1, 0, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetVertexBuffer(0, vertex_buffer_);
+        gpu_.SetIndexBuffer(index_buffer_);
+        gpu_.SetConstants(std::as_bytes(std::span{&push_constants, 1}));
+        gpu_.DrawIndexed(index_count_);
 
         auto& ui = GetUi();
         if (ui.BeginWindow("Settings"))
@@ -148,10 +123,9 @@ class CubeApp : public klvk::Application
 private:
     std::unique_ptr<klvk::events::IEventListener> event_listener_;
     klvk::events::EventSubscription event_subscription_;
-    klvk::GpuBuffer vertex_buffer_;
-    klvk::GpuBuffer index_buffer_;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    klvk::rhi::Buffer vertex_buffer_, index_buffer_;
+    klvk::rhi::Pipeline pipeline_;
     u32 index_count_ = 0;
     float move_speed_ = 5.f;
     edt::Transform cube_transform_{.translation = {6, 6, 0}};

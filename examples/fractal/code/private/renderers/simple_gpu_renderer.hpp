@@ -1,36 +1,23 @@
 #pragma once
 
 #include "../graphics_utils.hpp"
-#include "fractal_renderer.hpp"
-#include "klvk/camera/camera_2d.hpp"
-#include "klvk/shader/shader.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/pipeline_layout.hpp"
 
-class SimpleGpuRenderer : public FractalRenderer
+class SimpleGpuRenderer
 {
 public:
-    SimpleGpuRenderer(klvk::Application& app, size_t max_iterations);
-    ~SimpleGpuRenderer() noexcept override;
+    enum class Iteration
+    {
+        ComplexPower,
+        Quadratic
+    };
 
-    void Render(vk::CommandBuffer command_buffer, const FractalSettings& settings) override;
-    void ApplySettings(const FractalSettings& settings) override;
+    SimpleGpuRenderer(klvk::rhi::Graphics& graphics, const std::filesystem::path& shaders);
+    void Render(
+        klvk::rhi::Graphics& graphics,
+        const FractalSettings& settings,
+        const FractalPalette& palette,
+        Iteration iteration);
 
 private:
-    klvk::Application* app_ = nullptr;
-    size_t max_iterations{};
-    klvk::RenderTransforms2d render_transforms_;
-
-    klvk::GpuBuffer color_table_;
-    klvk::Shader fullscreen_shader_;
-    klvk::Shader fractal_shader_;
-    klvk::DefineHandle def_inside_out_space_;
-    klvk::DefineHandle def_color_mode_;
-    size_t pipeline_shader_version_ = 0;
-    vk::UniqueDescriptorSetLayout set_layout_;
-    klvk::DescriptorSetLayoutDescription set_layout_description_;
-    vk::UniqueDescriptorPool descriptor_pool_;
-    vk::DescriptorSet descriptor_set_ = nullptr;
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Pipeline pipeline_;
 };

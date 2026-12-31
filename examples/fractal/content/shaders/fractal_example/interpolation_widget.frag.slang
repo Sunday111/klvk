@@ -1,8 +1,4 @@
-// Port of interpolation_widget.frag: draws the color table as a horizontal strip.
-
-[[vk::constant_id(0)]] const int COLORS_COUNT = 201;
-
-[[vk::binding(0, 0)]] StructuredBuffer<float4> u_color_table;
+[[vk::binding(0, 0)]] Sampler2D u_color_table;
 
 struct FragmentInput
 {
@@ -12,6 +8,8 @@ struct FragmentInput
 [shader("fragment")]
 float4 main(FragmentInput input): SV_Target
 {
-    const int index = int(clamp(input.uv.x * (COLORS_COUNT - 1), 0, COLORS_COUNT - 1));
-    return float4(u_color_table[index].rgb, 1);
+    uint width, height;
+    u_color_table.GetDimensions(width, height);
+    const int index = int(saturate(input.uv.x) * (width - 1));
+    return float4(u_color_table.Load(int3(index, 0, 0)).rgb, 1);
 }

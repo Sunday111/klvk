@@ -5,7 +5,11 @@ struct Settings
     float4 data;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<Settings> settings;
+#else
 [[vk::push_constant]] Settings settings;
+#endif
 
 struct FragmentInput
 {

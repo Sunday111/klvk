@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "presentation": "offscreen",
+  "size": [1120, 700],
+  "initial_cursor_position": [0, 0],
+  "clock": {"mode": "fixed", "step_ns": 16666667},
+  "captures": [
+    {"frame": 3, "path": "composited.ppm", "include_ui": true}
+  ],
+  "exit": {"after_last_capture": true}
+}

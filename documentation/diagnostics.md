@@ -8,6 +8,7 @@ for ordinary interactive use. Use `--help` for combined help or `--klvk --help` 
 yae run klvk_minimal_cube_example -- --help
 yae run klvk_minimal_cube_example -- --klvk help
 yae run klvk_minimal_cube_example -- --klvk help run
+yae run klvk_minimal_cube_example -- --klvk graphics --api opengl --json
 yae run klvk_minimal_cube_example -- --klvk run \
   --presentation offscreen --size 800x600 --fps 60 --frames 30 --capture cube.png --capture-frame 30
 yae run klvk_minimal_cube_example -- --klvk run \
@@ -19,6 +20,7 @@ yae run klvk_painter2d_example -- --klvk run /tmp/painter-run.json
 
 | Command | Purpose |
 | --- | --- |
+| `graphics [--json]` | Report the selected offscreen device and its features without starting the application loop. |
 | `run [FILE]` | Render from options, optionally starting with a JSON configuration. |
 | `record [FILE]` | Write an interactive session to FILE or generate a filename. Use `--config FILE` for initial settings. |
 | `replay FILE` | Watch a session or export its recorded frames. |
@@ -31,13 +33,22 @@ Application arguments and opaque `application` data follow the application's own
 
 | Options | Meaning |
 | --- | --- |
-| `--presentation visible\|hidden\|offscreen`, `--size WIDTHxHEIGHT` | Select the backend and framebuffer dimensions. |
+| `--api auto\|vulkan\|opengl` | Automatic selection prefers hardware Vulkan, hardware OpenGL, software Vulkan, then software OpenGL. Explicit choices limit selection to that API. |
+| `--features NAME=POLICY,...` | Override individual features. For example, `--features depth=required,wireframe=disabled`. Use `auto` to restore automatic selection. |
+| `--safe-graphics` | Ignore saved rendering settings and apply explicit CLI options. Application requirements still apply. |
+| `--presentation visible\|hidden\|offscreen`, `--size WIDTHxHEIGHT` | Select window visibility and framebuffer dimensions. |
 | `--fps RATE` | Fix the simulation step at the reciprocal of the rate, rounded to nanoseconds. |
 | `--frames COUNT`, `--seconds DURATION` | Choose one exit condition in frames or logical seconds. |
 | `--video [FILE]`, `--codec av1\|h264\|mpeg4`, `--device cpu\|gpu` | Write an MP4 with the selected encoder. |
 | `--compression 0..10`, `--video-ui on\|off` | Set compression and whether the video includes the UI. |
 | `--capture [FILE]`, `--capture-frame FRAME` | Capture frame 1 by default. Omit FILE for a generated PNG name or specify a .png or .ppm file. |
 | `--checkpoint-every COUNT`, `--write-checkpoints FILE` | Schedule periodic framebuffer hashes and optionally save the reference configuration. |
+
+Graphics options apply to `graphics`, `run`, `record` and `replay`. Recordings store the selected API and
+feature policies in an optional `rendering` object, for example
+`{"version":1,"backend":"opengl","features":{"depth":"required"}}`. Replays default to those settings.
+Use `--klvk replay session.json --api auto` to let another machine choose an API. Keep separate checkpoint
+baselines for each API and driver because small rasterization differences can change hashes.
 
 ## Version 2 JSON
 

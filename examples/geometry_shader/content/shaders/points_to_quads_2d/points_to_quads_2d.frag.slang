@@ -1,12 +1,16 @@
 // Port of points_to_quads_2d.frag. Draws each shape with an inverted-color
-// border; the border width is a push constant so the slider needs no rebuild.
+// border; the border width is a per-draw constant so the slider needs no rebuild.
 
 struct PushConstants
 {
     float figure_border;
 };
 
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<PushConstants> pc;
+#else
 [[vk::push_constant]] PushConstants pc;
+#endif
 
 struct FragmentInput
 {

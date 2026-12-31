@@ -25,6 +25,7 @@
 #include "klvk/kiki/style.hpp"
 #include "klvk/platform/os/os.hpp"
 #include "klvk/reflection/register_types.hpp"
+#include "klvk/rhi/vulkan.hpp"
 #include "klvk/timing/timer_manager.hpp"
 #include "klvk/vulkan/depth_stencil_format.hpp"
 #include "klvk/vulkan/device_context.hpp"
@@ -33,6 +34,7 @@
 #include "klvk/vulkan/swapchain.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
+#include "opengl/context.hpp"
 #include "platform/glfw/glfw_state.hpp"
 
 namespace klvk
@@ -46,10 +48,17 @@ struct Application::State
         vk::CommandBuffer command_buffer = nullptr;
         vk::UniqueSemaphore image_available;
         vk::UniqueFence in_flight;
+        std::vector<std::shared_ptr<void>> retained;
     };
 
     GlfwState glfw_;
     std::unique_ptr<Window> window_;
+    std::unique_ptr<gl::Context> gl_;
+    rhi::RenderingSettings settings_;
+    rhi::DeviceCapabilities capabilities_;
+    rhi::Resolution resolution_;
+    bool probe_ = false;
+    bool configured_ = false;
     std::unique_ptr<DeviceContext> device_context_;
     std::unique_ptr<RenderTarget> render_target_;
     Swapchain* swapchain_ = nullptr;
@@ -60,6 +69,7 @@ struct Application::State
     std::filesystem::path executable_dir_;
 
     edt::Vec4f clear_color_{};
+    edt::Vec2<u32> frame_size_{};
     size_t frame_index_ = 0;
     u32 image_index_ = 0;
     bool frame_active_ = false;
@@ -112,7 +122,7 @@ struct Application::State
     {
         if (diagnostic_runner_ && window_->ReplayStopRequested())
         {
-            device_context_->WaitIdle();
+            if (device_context_) device_context_->WaitIdle();
             diagnostic_runner_->RestoreLiveInput();
             diagnostic_runner_.reset();
             frame_clock_.ResumeLiveTime(completed_frames_);
@@ -242,22 +252,55 @@ Application::~Application()
     if (state_->device_context_) state_->DestroyFrames();
 }
 
-void Application::Initialize()
+void Application::RetainForFrame(std::shared_ptr<void> resource)
 {
-    const auto executable = os::GetExecutablePath();
-    state_->executable_dir_ = executable.parent_path();
+    ErrorHandling::Ensure(state_->frame_active_, "Resource retention requires an active frame");
+    state_->CurrentFrame().retained.emplace_back(std::move(resource));
+}
 
-    InitializeReflectionTypes();
+void Application::SetRenderingSettings(const rhi::RenderingSettings& settings)
+{
+    ErrorHandling::Ensure(!state_->window_, "Graphics settings must be set before startup");
+    state_->settings_ = settings;
+    state_->configured_ = true;
+}
+const rhi::RenderingSettings& Application::GetRenderingSettings() const
+{
+    return state_->settings_;
+}
+const rhi::DeviceCapabilities& Application::GetCapabilities() const
+{
+    return state_->capabilities_;
+}
+const rhi::Resolution& Application::GetResolution() const
+{
+    return state_->resolution_;
+}
+rhi::Backend Application::GetBackend() const
+{
+    return GetCapabilities().backend;
+}
+bool Application::IsOpenGL() const
+{
+    return GetBackend() == rhi::Backend::OpenGL;
+}
+u64 Application::GetFrameId() const noexcept
+{
+    return state_->completed_frames_;
+}
 
-    state_->offscreen_ =
-        state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Offscreen;
-    const bool hidden = state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Hidden;
+void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hardware_only)
+{
     bool realize_hidden_x11 = false;
     if (!state_->offscreen_)
     {
-        state_->glfw_.Initialize();
-        realize_hidden_x11 = state_->glfw_.ConfigureForVulkan(hidden);
-        ErrorHandling::Ensure(state_->glfw_.IsVulkanSupported(), "GLFW reports no Vulkan support");
+        if (backend == rhi::Backend::OpenGL)
+            state_->glfw_.ConfigureForOpenGL(hidden);
+        else
+        {
+            realize_hidden_x11 = state_->glfw_.ConfigureForVulkan(hidden);
+            ErrorHandling::Ensure(state_->glfw_.IsVulkanSupported(), "GLFW reports no Vulkan support");
+        }
     }
 
     {
@@ -310,7 +353,31 @@ void Application::Initialize()
         }
     }
 
-    state_->device_context_ = std::make_unique<DeviceContext>(state_->offscreen_ ? nullptr : state_->window_.get());
+    const auto requirements = GetGraphicsRequirements();
+    if (backend == rhi::Backend::OpenGL)
+    {
+        state_->gl_ =
+            std::make_unique<gl::Context>(*state_->window_, GetRenderingSettings(), requirements, hardware_only);
+        state_->capabilities_ = state_->gl_->Capabilities();
+        state_->resolution_ = rhi::Resolve(GetCapabilities(), GetRenderingSettings(), requirements);
+        if (!GetResolution().accepted) throw std::runtime_error(GetResolution().error);
+        if (hardware_only && GetCapabilities().software) throw std::runtime_error("only software OpenGL available");
+        return;
+    }
+    DeviceContext::Settings options;
+    options.rendering = GetRenderingSettings();
+    options.requirements = requirements;
+    options.accept_adapter = [&](const rhi::DeviceCapabilities& caps)
+    {
+        state_->resolution_ = rhi::Resolve(caps, GetRenderingSettings(), requirements);
+        return (!hardware_only || !caps.software) && GetResolution().accepted && AcceptVulkanAdapter(caps);
+    };
+    state_->device_context_ =
+        std::make_unique<DeviceContext>(state_->offscreen_ ? nullptr : state_->window_.get(), options);
+    state_->capabilities_ = state_->device_context_->GetCapabilities();
+    state_->resolution_ = rhi::Resolve(GetCapabilities(), GetRenderingSettings(), requirements);
+    if (!GetResolution().accepted) throw std::runtime_error(GetResolution().error);
+    if (state_->probe_) return;
     state_->device_context_->InitializeShaderCache(GetShaderDir());
     if (state_->offscreen_)
     {
@@ -349,6 +416,63 @@ void Application::Initialize()
     }
     if (realize_hidden_x11) state_->glfw_.HideWindow(*state_->window_);
     state_->CreateFrames();
+}
+
+void Application::Initialize()
+{
+    const auto executable = os::GetExecutablePath();
+    state_->executable_dir_ = executable.parent_path();
+
+    InitializeReflectionTypes();
+
+    state_->offscreen_ =
+        state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Offscreen;
+    const bool hidden = state_->run_config_.has_value() && state_->run_config_->presentation == Presentation::Hidden;
+    const auto required = GetGraphicsRequirements().backend;
+    const auto requested = state_->settings_.backend;
+    using enum rhi::Backend;
+    if (required != Auto && requested != Auto && required != requested)
+        throw std::runtime_error(
+            fmt::format("Application requires {}, requested {}", rhi::Name(required), rhi::Name(requested)));
+    if (!state_->offscreen_) state_->glfw_.Initialize();
+    const auto preference = requested == Auto ? required : requested;
+    std::string failures;
+    auto attempt = [&](rhi::Backend api, bool hardware_only)
+    {
+        try
+        {
+            InitializeBackend(api, hidden, hardware_only);
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            failures += fmt::format(
+                "\n{}{}: {} {}",
+                rhi::Name(api),
+                hardware_only ? " hardware" : "",
+                error.what(),
+                api == Vulkan ? state_->resolution_.error : std::string{});
+            state_->DestroyFrames();
+            state_->swapchain_ = nullptr;
+            state_->render_target_.reset();
+            state_->device_context_.reset();
+            state_->gl_.reset();
+            state_->window_.reset();
+            state_->resolution_ = {};
+            state_->capabilities_ = {};
+            return false;
+        }
+    };
+    const bool ready = preference != Auto ? attempt(preference, false)
+                                          : attempt(Vulkan, true) || attempt(OpenGL, true) || attempt(Vulkan, false) ||
+                                                attempt(OpenGL, false);
+    if (!ready) throw std::runtime_error("Graphics initialisation failed" + failures);
+    if (state_->probe_) return;
+    if (state_->run_config_)
+    {
+        state_->run_config_->rendering = state_->settings_;
+        state_->run_config_->rendering->backend = GetBackend();
+    }
 
     state_->ui_.SetDefaultStyle(
         KikiStyleSchema{}.Load(GetContentDir() / "kiki" / "style.json", KikiStyleMode::Complete));
@@ -415,7 +539,7 @@ void Application::RunImpl()
         {
             state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
             const auto framebuffer_size = state_->window_->GetFramebufferSize();
-            const vk::Extent2D target_extent = state_->render_target_->GetExtent();
+            const vk::Extent2D target_extent = state_->swapchain_ ? state_->swapchain_->GetExtent() : vk::Extent2D{};
             if (state_->swapchain_ &&
                 (target_extent.width != framebuffer_size.x() || target_extent.height != framebuffer_size.y()))
             {
@@ -445,35 +569,31 @@ void Application::RunImpl()
     // lets applications keep pipelines, layouts and descriptor sets as owning members
     // and rely on their destructors instead of writing an
     // explicit teardown that waits and destroys each handle by hand.
-    if (state_->device_context_)
+    if (state_->device_context_) state_->device_context_->WaitIdle();
+    device_needs_emergency_wait = false;
+    if (state_->diagnostic_runner_)
     {
-        state_->device_context_->WaitIdle();
-        device_needs_emergency_wait = false;
-        if (state_->diagnostic_runner_)
+        state_->diagnostic_runner_->ProcessAllCompleted();
+        if (state_->write_checkpoints_path_.has_value())
         {
-            state_->diagnostic_runner_->ProcessAllCompleted();
-            if (state_->write_checkpoints_path_.has_value())
-            {
-                RunConfig blessed = *state_->run_config_;
-                if (blessed.video && blessed.video->generated_path) blessed.video.reset();
-                blessed.checkpoints->expected = state_->diagnostic_runner_->GetCheckpoints();
-                Filesystem::WriteFile(
-                    *state_->write_checkpoints_path_,
-                    klvk::AsBytes(RunConfigToJson(blessed).dump(2) + "\n"));
-                fmt::println(
-                    "klvk: wrote {} checkpoint hash(es) to {}",
-                    blessed.checkpoints->expected.size(),
-                    state_->write_checkpoints_path_->string());
-            }
-            state_->diagnostic_runner_->EnsureComplete();
+            RunConfig blessed = *state_->run_config_;
+            if (blessed.video && blessed.video->generated_path) blessed.video.reset();
+            blessed.checkpoints->expected = state_->diagnostic_runner_->GetCheckpoints();
+            Filesystem::WriteFile(
+                *state_->write_checkpoints_path_,
+                klvk::AsBytes(RunConfigToJson(blessed).dump(2) + "\n"));
+            fmt::println(
+                "klvk: wrote {} checkpoint hash(es) to {}",
+                blessed.checkpoints->expected.size(),
+                state_->write_checkpoints_path_->string());
         }
-    }
-    else
-    {
-        device_needs_emergency_wait = false;
+        state_->diagnostic_runner_->EnsureComplete();
     }
     if (state_->input_recorder_)
     {
+        auto recorded = state_->settings_;
+        recorded.backend = GetBackend();
+        state_->input_recorder_->RecordRendering(recorded);
         state_->input_recorder_->Write(
             state_->window_->GetFramebufferSize(),
             state_->GetFixedStepNanoseconds(),
@@ -507,11 +627,66 @@ void Application::RunWithArguments(RunArguments arguments)
         return;
     }
     state_->run_config_ = std::move(arguments.config);
+    try
+    {
+        if (arguments.safe_graphics)
+            SetRenderingSettings({});
+        else if (state_->run_config_ && state_->run_config_->rendering)
+            SetRenderingSettings(*state_->run_config_->rendering);
+        else if (arguments.rendering_path)
+            SetRenderingSettings(rhi::LoadSettings(*arguments.rendering_path));
+        else if (!state_->configured_)
+        {
+            const auto executable = os::GetExecutablePath();
+            state_->executable_dir_ = executable.parent_path();
+            const auto file = GetContentDir() / "rendering" / (executable.stem().string() + ".json");
+            if (std::filesystem::exists(file)) SetRenderingSettings(rhi::LoadSettings(file));
+        }
+        if (arguments.api) state_->settings_.backend = *arguments.api;
+        for (const auto& [feature, policy] : arguments.feature_overrides) state_->settings_[feature] = policy;
+        if (arguments.graphics_probe)
+        {
+            state_->probe_ = true;
+            state_->run_config_.emplace().presentation = Presentation::Offscreen;
+            Application::Initialize();
+            fmt::println("{}", rhi::DescribeDevice(GetCapabilities(), GetResolution(), arguments.graphics_json));
+            return;
+        }
+    }
+    catch (const std::exception& error)
+    {
+        if (arguments.graphics_json)
+            fmt::println("{}", nlohmann::json{{"version", 1}, {"accepted", false}, {"error", error.what()}}.dump());
+        throw;
+    }
     state_->input_record_path_ = std::move(arguments.input_record_path);
     state_->generated_input_record_path_ = arguments.generated_input_record_path;
     state_->write_checkpoints_path_ = std::move(arguments.write_checkpoints_path);
     state_->replaying_ = arguments.replay;
     Run();
+}
+
+void Application::BeginUi(edt::Vec2<u32> size)
+{
+    state_->frame_size_ = size;
+    state_->frame_active_ = true;
+
+    if (state_->input_recorder_)
+    {
+        if (state_->completed_frames_ == 0)
+        {
+            state_->input_recorder_->RecordInitialUi(state_->ui_.SaveSettings(), state_->diagnostic_window_ != nullptr);
+        }
+        state_->input_recorder_->RecordFrameDuration(state_->frame_clock_.GetLastFrameDurationNanoseconds());
+    }
+    if (state_->diagnostic_runner_)
+    {
+        state_->diagnostic_runner_->AdvanceInput(state_->completed_frames_ + 1, state_->GetElapsedTime());
+    }
+
+    // Recorder finalisation must also progress when an embedded tab is hidden.
+    if (state_->perf_recorder_) state_->perf_recorder_->Update();
+    state_->ui_.BeginFrame(size.Cast<float>(), GetLastFrameDurationSeconds());
 }
 
 void Application::PreTick()
@@ -525,7 +700,21 @@ void Application::PreTick()
         {
             state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
         }
-        const auto framebuffer_size = state_->window_->GetFramebufferSize();
+        auto framebuffer_size = state_->window_->GetFramebufferSize();
+        if (state_->gl_)
+        {
+            while (!framebuffer_size.x() || !framebuffer_size.y())
+            {
+                if (WantsToClose()) return;
+                state_->glfw_.WaitEvents();
+                framebuffer_size = state_->window_->GetFramebufferSize();
+            }
+            state_->CurrentFrame().retained.clear();
+            state_->gl_->BeginFrame(framebuffer_size, state_->clear_color_);
+            BeginUi(framebuffer_size);
+            BeforeSwapchainRender();
+            return;
+        }
         const vk::Extent2D extent = state_->render_target_->GetExtent();
         if (state_->swapchain_ && (framebuffer_size.x() != extent.width || framebuffer_size.y() != extent.height))
         {
@@ -543,6 +732,7 @@ void Application::PreTick()
         ErrorHandling::Ensure(false, "Timed out waiting for the frame fence");
     }
     VulkanCheck(wait_result);
+    frame.retained.clear();
     if (state_->diagnostic_runner_) state_->diagnostic_runner_->ProcessCompletedFrame(state_->frame_index_);
 
     // Acquire the next swapchain image. Offscreen images map one-to-one to
@@ -584,26 +774,9 @@ void Application::PreTick()
 
     const auto begin_info = vk::CommandBufferBeginInfo{}.setFlags(vk::CommandBufferUsageFlagBits::eOneTimeSubmit);
     frame.command_buffer.begin(begin_info);
-    state_->frame_active_ = true;
-
-    if (state_->input_recorder_)
-    {
-        if (state_->completed_frames_ == 0)
-        {
-            state_->input_recorder_->RecordInitialUi(state_->ui_.SaveSettings(), state_->diagnostic_window_ != nullptr);
-        }
-        state_->input_recorder_->RecordFrameDuration(state_->frame_clock_.GetLastFrameDurationNanoseconds());
-    }
-    if (state_->diagnostic_runner_)
-    {
-        state_->diagnostic_runner_->AdvanceInput(state_->completed_frames_ + 1, state_->GetElapsedTime());
-    }
     const auto extent = state_->render_target_->GetExtent();
-    // Recorder finalisation must also progress when an embedded tab is hidden.
-    if (state_->perf_recorder_) state_->perf_recorder_->Update();
-    state_->ui_.BeginFrame(edt::Vec2<u32>{extent.width, extent.height}.Cast<float>(), GetLastFrameDurationSeconds());
-
-    BeforeSwapchainRender(frame.command_buffer);
+    BeginUi({extent.width, extent.height});
+    BeforeSwapchainRender();
 
     // undefined -> color attachment
     {
@@ -702,11 +875,8 @@ void Application::PreTick()
 
 void Application::Tick() {}
 
-void Application::BeforeSwapchainRender([[maybe_unused]] vk::CommandBuffer command_buffer) {}
-
 void Application::PostTick()
 {
-    auto& frame = state_->CurrentFrame();
     if (state_->diagnostic_runner_)
     {
         state_->diagnostic_runner_->Advance(state_->completed_frames_ + 1, state_->GetElapsedTime());
@@ -721,6 +891,31 @@ void Application::PostTick()
     }
 
     const auto& drawings = state_->ui_.EndFrame();
+    if (state_->gl_)
+    {
+        // A resize during Tick takes effect at the next BeginFrame.
+        const auto size = state_->frame_size_;
+        if (capture_without_ui) state_->diagnostic_runner_->RecordRgba(false, size, state_->gl_->Readback());
+        state_->ui_renderer_->Upload(drawings);
+        state_->ui_renderer_->Render();
+        if (state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(true))
+            state_->diagnostic_runner_->RecordRgba(true, size, state_->gl_->Readback());
+        state_->gl_->EndFrame();
+        state_->frame_active_ = false;
+    }
+    else
+        SubmitVulkan(drawings, capture_without_ui);
+    ++state_->completed_frames_;
+    state_->frame_index_ = (state_->frame_index_ + 1) % kFramesInFlight;
+    // Events arrive during PollEvents and are first observable by the tick that
+    // follows, so they belong to the next frame.
+    if (state_->input_recorder_) state_->input_recorder_->BeginFrame(state_->completed_frames_ + 1);
+    if (!state_->offscreen_) state_->glfw_.PollEvents();
+}
+
+void Application::SubmitVulkan(const kiki::DrawList& drawings, bool capture_without_ui)
+{
+    auto& frame = state_->CurrentFrame();
     frame.command_buffer.endRendering();
     if (capture_without_ui)
     {
@@ -735,7 +930,7 @@ void Application::PostTick()
             vk::ImageLayout::eColorAttachmentOptimal);
         ErrorHandling::Ensure(recorded, "A due pre-UI diagnostic capture was not recorded");
     }
-    state_->ui_renderer_->Upload(frame.command_buffer, drawings);
+    state_->ui_renderer_->Upload(drawings);
     if (capture_without_ui || state_->ui_renderer_->GetDrawCallCount() != 0)
     {
         if (!capture_without_ui)
@@ -843,13 +1038,6 @@ void Application::PostTick()
             VulkanCheck(result);
         }
     }
-
-    ++state_->completed_frames_;
-    state_->frame_index_ = (state_->frame_index_ + 1) % kFramesInFlight;
-    // Events arrive during PollEvents and are first observable by the tick that
-    // follows, so they belong to the next frame.
-    if (state_->input_recorder_) state_->input_recorder_->BeginFrame(state_->completed_frames_ + 1);
-    if (!state_->offscreen_) state_->glfw_.PollEvents();
 }
 
 void Application::MainLoop()
@@ -933,6 +1121,16 @@ const nlohmann::json* Application::GetRunApplicationConfig() const noexcept
     return state_->run_config_.has_value() ? &state_->run_config_->application : nullptr;
 }
 
+bool Application::CanRestartInteractively() const noexcept
+{
+    if (state_->input_record_path_ || state_->replaying_ || state_->replay_finished_) return false;
+    if (!state_->run_config_) return true;
+    const auto& run = *state_->run_config_;
+    return run.presentation == Presentation::Visible && !run.HasExitCondition() && run.input.empty() &&
+           run.dialogs.empty() && run.clock.frame_durations_ns.empty() && run.captures.empty() && !run.checkpoints &&
+           !run.video;
+}
+
 std::optional<u64> Application::GetRunExitFrame() const noexcept
 {
     if (state_->replay_finished_ || !state_->run_config_.has_value()) return std::nullopt;
@@ -998,9 +1196,7 @@ void Application::SetTargetFramerate(std::optional<float> framerate)
 
 void Application::SetSwapchainPresentMode(SwapchainPresentMode present_mode)
 {
-    ErrorHandling::Ensure(
-        state_->swapchain_ == nullptr,
-        "Swapchain present mode must be selected before initialization");
+    ErrorHandling::Ensure(!state_->window_, "Swapchain present mode must be selected before initialization");
     state_->present_mode_ = present_mode;
 }
 
@@ -1009,38 +1205,56 @@ void Application::SetClearColor(const edt::Vec4f& color)
     state_->clear_color_ = color;
 }
 
+bool Application::IsDepthBufferEnabled() const noexcept
+{
+    return state_->depth_buffer_enabled_;
+}
+bool Application::IsStencilBufferEnabled() const noexcept
+{
+    return state_->stencil_buffer_enabled_;
+}
+
 void Application::SetDepthBufferEnabled(bool enabled)
 {
+    ErrorHandling::Ensure(!enabled || GetResolution().Enabled(rhi::Feature::Depth), "Depth unavailable or disabled");
     state_->depth_buffer_enabled_ = enabled;
 }
 
 void Application::SetStencilBufferEnabled(bool enabled)
 {
     ErrorHandling::Ensure(
-        !enabled || FormatHasStencil(state_->render_target_->GetDepthStencilFormat()),
+        !enabled || GetResolution().Enabled(rhi::Feature::Stencil),
         "The selected depth-stencil format has no stencil plane");
     state_->stencil_buffer_enabled_ = enabled;
 }
 
-DeviceContext& Application::GetDeviceContext()
+VulkanFrame Application::Vulkan()
 {
-    return *state_->device_context_;
+    ErrorHandling::Ensure(state_->device_context_ != nullptr, "Vulkan backend required");
+    return VulkanFrame{*this};
 }
 
-vk::Format Application::GetSwapchainFormat() const
+DeviceContext& VulkanFrame::GetDeviceContext()
 {
-    return state_->render_target_->GetFormat();
+    return *app_.state_->device_context_;
 }
 
-vk::Format Application::GetDepthFormat() const
+vk::Format VulkanFrame::GetSwapchainFormat() const
 {
-    return state_->render_target_->GetDepthStencilFormat();
+    return app_.state_->render_target_->GetFormat();
 }
 
-vk::CommandBuffer Application::GetCurrentCommandBuffer() const
+vk::Format VulkanFrame::GetDepthFormat() const
 {
-    ErrorHandling::Ensure(state_->frame_active_, "No frame is being recorded (must be between PreTick and PostTick)");
-    return state_->frames_[state_->frame_index_].command_buffer;
+    return app_.state_->render_target_->GetDepthStencilFormat();
+}
+
+vk::CommandBuffer VulkanFrame::GetCurrentCommandBuffer() const
+{
+    ErrorHandling::Ensure(
+        app_.state_->frame_active_,
+        "No frame is being recorded (must be between PreTick and PostTick)");
+    return app_.state_->frames_[app_.state_->frame_index_].command_buffer;
 }
 
 size_t Application::GetFrameInFlightIndex() const

@@ -7,8 +7,6 @@
 #include "klvk/rendering/instanced_sprite_renderer_2d.hpp"
 #include "klvk/texture/procedural_texture_generator.hpp"
 #include "klvk/ui/simple_type_widget.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/texture.hpp"
 #include "klvk/window.hpp"
 
 namespace
@@ -30,8 +28,7 @@ class Painter2dApp : public klvk::Application
         GetWindow().SetSize(1000, 1000);
         GetWindow().SetTitle("Painter 2d");
 
-        constexpr std::array<u8, 1> white{255};
-        white_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {1, 1}, white);
+        shape_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_);
 
         std::array<u8, kMaskSize * kMaskSize> mask{};
         auto fill_mask = [&](auto&& sample)
@@ -51,7 +48,8 @@ class Painter2dApp : public klvk::Application
 
         fill_mask([](const Vec2f& uv)
                   { return static_cast<u8>(std::clamp((1.02f - uv.Length()) * 2550.f, 0.f, 255.f)); });
-        circle_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {kMaskSize, kMaskSize}, mask);
+        circle_renderer_ =
+            std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_, edt::Vec2<u32>{kMaskSize, kMaskSize}, mask);
 
         // Ear triangle in quad space: base along the bottom, apex at (1/3, 1),
         // matching the proportions of klgl's FillTriangle ears.
@@ -64,14 +62,11 @@ class Painter2dApp : public klvk::Application
                 const float right = (1.f - uv.x()) * 2.f - (uv.y() + 1.f) * (1.f - apex_x);
                 return static_cast<u8>((left >= 0.f && right >= 0.f) ? 255 : 0);
             });
-        left_ear_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {kMaskSize, kMaskSize}, mask);
+        left_ear_renderer_ =
+            std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_, edt::Vec2<u32>{kMaskSize, kMaskSize}, mask);
         klvk::ProceduralTextureGenerator::MirrorX({kMaskSize, kMaskSize}, mask);
-        right_ear_texture_ = klvk::Texture::CreateR8(GetDeviceContext(), {kMaskSize, kMaskSize}, mask);
-
-        shape_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *white_texture_);
-        circle_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *circle_texture_);
-        left_ear_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *left_ear_texture_);
-        right_ear_renderer_ = std::make_unique<klvk::InstancedSpriteRenderer2d>(*this, *right_ear_texture_);
+        right_ear_renderer_ =
+            std::make_unique<klvk::InstancedSpriteRenderer2d>(gpu_, edt::Vec2<u32>{kMaskSize, kMaskSize}, mask);
     }
 
     static void AddLine(klvk::InstancedSpriteRenderer2d& renderer, Vec2f a, Vec2f b, float width, Vec4u8 color)
@@ -147,17 +142,8 @@ class Painter2dApp : public klvk::Application
         ui.EndWindow();
     }
 
-public:
-    ~Painter2dApp() override
-    {
-        if (shape_renderer_) GetDeviceContext().WaitIdle();
-    }
-
 private:
-    std::unique_ptr<klvk::Texture> white_texture_;
-    std::unique_ptr<klvk::Texture> circle_texture_;
-    std::unique_ptr<klvk::Texture> left_ear_texture_;
-    std::unique_ptr<klvk::Texture> right_ear_texture_;
+    klvk::rhi::Graphics gpu_{*this};
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> shape_renderer_;
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> circle_renderer_;
     std::unique_ptr<klvk::InstancedSpriteRenderer2d> left_ear_renderer_;

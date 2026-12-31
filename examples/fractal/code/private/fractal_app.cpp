@@ -9,9 +9,7 @@
 #include "klvk/events/event_listener_method.hpp"
 #include "klvk/events/event_manager.hpp"
 #include "klvk/events/mouse_events.hpp"
-#include "klvk/shader/shader.hpp"
 #include "klvk/window.hpp"
-#include "renderers/counting_renderer.hpp"
 #include "renderers/simple_cpu_renderer.hpp"
 #include "renderers/simple_gpu_renderer.hpp"
 
@@ -77,17 +75,18 @@ void FractalApp::Initialize()
     GetWindow().SetTitle("Fractal");
     SetTargetFramerate(30.f);
 
-    klvk::Shader::shaders_dir_ = GetShaderDir();
-    interpolation_widget_ = std::make_unique<InterpolationWidget>(*this, kMaxIterations + 1);
+    const auto shaders = GetShaderDir() / "fractal_example";
+    interpolation_widget_ = std::make_unique<InterpolationWidget>(graphics_, shaders);
+    gpu_ = std::make_unique<SimpleGpuRenderer>(graphics_, shaders);
+    cpu_ = std::make_unique<SimpleCpuRenderer>(graphics_, shaders);
 
     settings_.RandomizeColors();
     settings_.DistributePositionsUniformly();
 
-    renderer_combo_.EmplaceItem("Simple GPU", RendererFactoryFn<SimpleGpuRenderer>);
-    renderer_combo_.EmplaceItem("Counting", RendererFactoryFn<CountingRenderer>);
-    renderer_combo_.EmplaceItem("Simple CPU", RendererFactoryFn<SimpleCpuRenderer>);
+    renderer_combo_.EmplaceItem("Simple GPU", Renderer::SimpleGpu);
+    renderer_combo_.EmplaceItem("Counting", Renderer::Counting);
+    renderer_combo_.EmplaceItem("Simple CPU", Renderer::SimpleCpu);
     ApplyDiagnosticConfig();
-    renderer_ = renderer_combo_.GetSelectedItem()(*this, kMaxIterations);
 }
 
 void FractalApp::HandleInput()
@@ -118,37 +117,32 @@ std::vector<edt::Vec4u8> FractalApp::CaptureScreenshot() const
     return {};
 }
 
-void FractalApp::BeforeSwapchainRender(vk::CommandBuffer command_buffer)
-{
-    if (pending_renderer_factory_)
-    {
-        renderer_.reset();  // waits for the device before destroying pipelines
-        renderer_ = pending_renderer_factory_(*this, kMaxIterations);
-        pending_renderer_factory_ = nullptr;
-        settings_.changed = true;
-    }
-
-    HandleInput();
-    UpdateAnimation();
-
-    settings_.SetViewport(
-        klvk::Viewport{
-            .position = {},
-            .size = GetWindow().GetSize(),
-        });
-    if (settings_.changed)
-    {
-        renderer_->ApplySettings(settings_);
-        settings_.changed = false;
-    }
-    renderer_->PrepareFrame(command_buffer, settings_);
-}
-
 void FractalApp::Tick()
 {
     klvk::Application::Tick();
-
-    renderer_->Render(GetCurrentCommandBuffer(), settings_);
+    HandleInput();
+    UpdateAnimation();
+    const auto size = GetWindow().GetSize();
+    if (!size.Min()) return;
+    settings_.SetViewport(klvk::Viewport::FromWindowSize(size));
+    if (settings_.changed)
+    {
+        palette_.Update(graphics_, settings_);
+        settings_.changed = false;
+    }
+    graphics_.SetViewport({}, size.Cast<float>());
+    switch (renderer_combo_.GetSelectedItem())
+    {
+    case Renderer::SimpleGpu:
+        gpu_->Render(graphics_, settings_, palette_, SimpleGpuRenderer::Iteration::ComplexPower);
+        break;
+    case Renderer::Counting:
+        gpu_->Render(graphics_, settings_, palette_, SimpleGpuRenderer::Iteration::Quadratic);
+        break;
+    case Renderer::SimpleCpu:
+        cpu_->Render(graphics_, settings_, palette_);
+        break;
+    }
 
     if (screenshot)
     {
@@ -158,22 +152,12 @@ void FractalApp::Tick()
         screenshot = false;
     }
 
-    if (show_interpolation_widget_)
-    {
-        klvk::Viewport widget_viewport;
-        widget_viewport.MatchWindowSize(GetWindow().GetSize());
-        widget_viewport.size.y() = 50;
-        interpolation_widget_->Render(GetCurrentCommandBuffer(), widget_viewport, settings_);
-    }
+    if (show_interpolation_widget_) interpolation_widget_->Render(graphics_, size.Cast<float>(), palette_);
 
     auto& ui = GetUi();
     if (ui.BeginWindow("Settings"))
     {
-        if (renderer_combo_.Draw(ui))
-        {
-            pending_renderer_factory_ = renderer_combo_.GetSelectedItem();
-        }
-
+        renderer_combo_.Draw(ui);
         screenshot = ui.Button("Screenshot to clipboard");
         ui.Checkbox("With interface", screenshot_with_ui).Apply(screenshot_with_ui);
 

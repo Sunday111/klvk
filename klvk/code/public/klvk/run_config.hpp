@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "edt/math/matrix.hpp"
 #include "klvk/input.hpp"
 #include "klvk/integral_aliases.hpp"
+#include "klvk_rhi/policy.hpp"
 
 namespace klvk
 {
@@ -179,6 +181,7 @@ struct RunConfig
     std::optional<CheckpointConfig> checkpoints;
     ExitConfig exit;
     nlohmann::json application = nlohmann::json::object();
+    std::optional<rhi::RenderingSettings> rendering;
 
     [[nodiscard]] bool HasExitCondition() const noexcept
     {
@@ -212,6 +215,13 @@ struct RunArguments
     std::optional<std::filesystem::path> write_checkpoints_path;
     std::string help;
     bool replay = false;
+    bool graphics_probe = false;
+    bool graphics_json = false;
+    bool safe_graphics = false;
+    std::optional<std::filesystem::path> rendering_path;
+    // Explicit overrides apply after loading the project or recording settings.
+    std::optional<rhi::Backend> api;
+    std::vector<std::pair<rhi::Feature, rhi::Policy>> feature_overrides;
 };
 
 [[nodiscard]] RunArguments ParseRunArguments(

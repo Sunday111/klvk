@@ -6,8 +6,9 @@ link its `klvk` module from an executable or library. The package also contribut
 ## Requirements
 
 - A C++23 compiler, CMake, Ninja, Python 3, and [YAE](https://github.com/Sunday111/yae).
-- A Vulkan 1.3-capable driver.
-- A Vulkan loader and the platform development libraries required to build GLFW.
+- Linux GL and EGL development headers and the platform development libraries required to build GLFW.
+- A Vulkan 1.3 driver and loader or desktop OpenGL 4.5 Core. Offscreen OpenGL uses EGL 1.5.
+  Mesa software drivers work for headless tests.
 - FFmpeg development packages exposing `libavcodec`, `libavformat`, `libavutil`, and `libswscale` through `pkg-config`.
 - Linux x86-64 for the binary Slang package currently pinned by klvk. Other hosts require a corresponding artifact in
   the Slang package.
@@ -71,7 +72,7 @@ class ExampleApp final : public klvk::Application
     void Tick() override
     {
         klvk::Application::Tick();
-        // Record Vulkan commands through GetCurrentCommandBuffer().
+        // Bind a pipeline and draw with klvk::rhi::Graphics.
     }
 };
 

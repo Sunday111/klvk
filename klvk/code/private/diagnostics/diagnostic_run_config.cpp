@@ -1,3 +1,4 @@
+#include <array>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -62,6 +63,14 @@ clip::Command RunCommands(VideoEncodingDevice default_video_device)
         "record",
         "Record native input until the window closes. Omit FILE to save record_<hex>.json beside the executable.");
     clip::Command replay("replay", "Watch a recording or export it with its original size and timing.");
+    clip::Command graphics("graphics", "Report the selected offscreen device and its features.");
+    graphics.Flag("--json", "Write a machine-readable device report.");
+    for (auto* command : {&run, &record, &replay, &graphics})
+    {
+        command->Option("--api", "auto|vulkan|opengl", "Select the rendering API. Explicit choices are strict.")
+            .Option("--features", "NAME=POLICY,...", "Set feature policies to auto, required or disabled.")
+            .Flag("--safe-graphics", "Ignore saved graphics settings. Explicit options still apply.");
+    }
     run.Positional("CONFIG", false)
         .Option("--frames", "N", "Stop after N frames.")
         .Option("--seconds", "S", "Stop after S seconds instead of a frame count.");
@@ -100,8 +109,35 @@ clip::Command RunCommands(VideoEncodingDevice default_video_device)
     clip::Command commands(
         "--klvk",
         "Place application arguments before --klvk. Relative paths use the executable directory.");
-    commands.AddCommand(std::move(run)).AddCommand(std::move(record)).AddCommand(std::move(replay));
+    commands.AddCommand(std::move(run))
+        .AddCommand(std::move(record))
+        .AddCommand(std::move(replay))
+        .AddCommand(std::move(graphics));
     return commands;
+}
+
+void ApplyGraphics(const clip::Result& options, RunArguments& result)
+{
+    result.safe_graphics = options.Contains("--safe-graphics");
+    if (const auto api = options.Get("--api")) result.api = rhi::ParseBackend(*api);
+
+    auto list = options.Get("--features");
+    if (!list) return;
+    std::array<bool, rhi::Features.size()> seen{};
+    while (true)
+    {
+        const auto comma = list->find(',');
+        const auto entry = list->substr(0, comma);
+        const auto split = entry.find('=');
+        ErrorHandling::Ensure(split != std::string_view::npos, "--features expects NAME=POLICY,...");
+        const auto feature = rhi::ParseFeature(entry.substr(0, split));
+        auto& repeated = seen.at(static_cast<size_t>(feature));
+        ErrorHandling::Ensure(!repeated, "Repeated feature '{}'", rhi::Name(feature));
+        repeated = true;
+        result.feature_overrides.emplace_back(feature, rhi::ParsePolicy(entry.substr(split + 1)));
+        if (comma == std::string_view::npos) break;
+        list->remove_prefix(comma + 1);
+    }
 }
 
 void ApplyVideo(const clip::Result& options, RunConfig& config, const std::filesystem::path& directory)
@@ -247,6 +283,13 @@ RunArguments ParseRunArguments(
     const auto engine = result.application_arguments.namespaces.extract("--klvk");
     if (!result.help.empty() || engine.empty()) return result;
     const auto& options = engine.mapped();
+    ApplyGraphics(options, result);
+    if (options.command == "graphics")
+    {
+        result.graphics_probe = true;
+        result.graphics_json = options.Contains("--json");
+        return result;
+    }
     const bool recording = options.command == "record";
     result.replay = options.command == "replay";
     auto file = options.Get("CONFIG");
@@ -267,7 +310,8 @@ RunArguments ParseRunArguments(
     bool device_specified = options.Contains("--device");
     if (file)
     {
-        const auto document = ReadDocument((executable_directory / *file).lexically_normal());
+        auto document = ReadDocument((executable_directory / *file).lexically_normal());
+        if (result.safe_graphics && document.is_object()) document.erase("rendering");
         config = RunConfigJson::Read(JsonReader{document, "root"}, recording);
         device_specified = device_specified || (config.video && document.at("video").contains("device"));
     }

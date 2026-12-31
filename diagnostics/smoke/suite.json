@@ -27,6 +27,16 @@
       "config": "configs/rendering.json"
     },
     {
+      "name": "kiki",
+      "target": "klvk_kiki_example",
+      "config": "configs/kiki.json"
+    },
+    {
+      "name": "markdown",
+      "target": "klvk_markdown_example",
+      "config": "configs/kiki.json"
+    },
+    {
       "name": "minimal_cube",
       "target": "klvk_minimal_cube_example",
       "config": "configs/rendering.json"
@@ -34,6 +44,16 @@
     {
       "name": "minimal_quad",
       "target": "klvk_minimal_quad_example",
+      "config": "configs/rendering.json"
+    },
+    {
+      "name": "painter2d",
+      "target": "klvk_painter2d_example",
+      "config": "configs/rendering.json"
+    },
+    {
+      "name": "pendulum",
+      "target": "klvk_pendulum_example",
       "config": "configs/rendering.json"
     },
     {
@@ -55,6 +75,11 @@
       "name": "stencil",
       "target": "klvk_stencil_example",
       "config": "configs/rendering.json"
+    },
+    {
+      "name": "tetris",
+      "target": "klvk_tetris_example",
+      "config": "configs/tetris_input.json"
     },
     {
       "name": "text",

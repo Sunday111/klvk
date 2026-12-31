@@ -1,13 +1,37 @@
 # Diagnostic smoke tests
 
-This suite renders deterministic, offscreen snapshots from a selection of klvk examples. It is intended for comparing
-a development branch against a freshly captured `main` baseline on the same machine and driver. Baseline images are
-generated locally rather than committed because Vulkan output can legitimately vary across GPUs, drivers, and shader
-compilers.
+This suite renders offscreen snapshots of 19 klvk examples. Compare a development branch against a fresh
+`main` baseline on the same machine, API, GPU and driver. Generate images locally because drivers and shader
+compilers can produce different results.
 
-The suite currently excludes `curve_fractal`: repeated fixed-clock captures from the same build differ because that
-example uses wall-clock work scheduling internally. Add other examples only after confirming that two consecutive runs
-produce exact images.
+The suite excludes `curve_fractal`. Its workers generate random palettes and submit work asynchronously,
+so the same fixed frame can contain different curves. Check new cases by capturing twice and comparing
+the images on each backend before relying on them as regression baselines.
+
+## Choose the graphics API
+
+Pass `--api vulkan` or `--api opengl` to `capture` to require that API in every example. If the requested API
+or a required feature is unavailable, the capture fails. Omit the option to keep each project's settings.
+Use `--api auto` to explicitly request automatic selection.
+
+```sh
+python3 diagnostics/smoke/smoke_test.py capture --api vulkan --output /tmp/klvk-smoke/vulkan
+python3 diagnostics/smoke/smoke_test.py capture --api opengl --output /tmp/klvk-smoke/opengl
+python3 diagnostics/smoke/smoke_test.py compare \
+  --baseline /tmp/klvk-smoke/vulkan --candidate /tmp/klvk-smoke/opengl \
+  --cross-api --diff-output /tmp/klvk-smoke/api-diff
+```
+
+By default comparison requires exact equality. `--cross-api` requires explicit captures from both APIs.
+Every image must have mean absolute channel error at most 0.5 on the 0–255 scale. At most 1% of its pixels
+may differ by more than 32 in any channel. Adjust these bounds with `--max-mean-delta` and
+`--max-outlier-fraction`. Inspect the difference images for small local defects that these limits can miss.
+For a prebuilt suite, pass `--bin-dir build/bin` to capture from the consumer directory with `--project-dir .`.
+
+Use a separate
+baseline for each API when testing a branch. Manifests record the requested API in `requested_api` and
+the comparison report carries both requests. An omitted choice or `auto` leaves the actual API unspecified
+in the report.
 
 ## Capture and compare a branch
 
@@ -69,11 +93,12 @@ python3 diagnostics/smoke/smoke_test.py \
 Copying the complete directory is important because config paths are relative to `suite.json`. A shared snapshot keeps
 the manifest fingerprints identical without weakening stale- or mismatched-suite detection.
 
-The runner invokes `yae run TARGET -- --klvk run FILE` with an absolute path to each generated
+The runner invokes `yae run TARGET -- --klvk run FILE [--api API]` with an absolute path to each generated
 [version 2 configuration](../../documentation/diagnostics.md#version-2-json). The suite and capture manifests
 have independent format versions. All cases use offscreen presentation and a fixed 16,666,667 ns step.
-Most capture 320×240 images without the UI. The text case captures the UI at 640×480, and the falling sand
-case exercises mouse movement, clicking, scrolling, and key presses and releases.
+Most capture 320×240 images without the UI. The text case captures the UI at 640×480. Kiki and Markdown
+capture the composited UI at 1120×700. Falling sand exercises mouse movement, clicking, scrolling and
+key events. Tetris uses a fixed sequence of movement and rotation keys.
 
 To check the runner and manifest validation without building or rendering, run
 `python3 -B diagnostics/smoke/test_smoke_test.py`.

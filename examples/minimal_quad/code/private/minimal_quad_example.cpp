@@ -3,13 +3,10 @@
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/window.hpp"
 
-// Matches the push constant block in just_color_2d.vert.
+// Matches the constant block in just_color_2d.vert.
 struct PushConstants
 {
     std::array<edt::Vec4f, 3> transform_columns{};
@@ -26,18 +23,12 @@ class QuadApp : public klvk::Application
         GetWindow().SetSize(1000, 1000);
         GetWindow().SetTitle("Quad");
 
-        klvk::DeviceContext& context = GetDeviceContext();
-
-        const vk::PushConstantRange push_constant_range =
-            vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eVertex).setSize(sizeof(PushConstants));
-        pipeline_layout_ = klvk::PipelineLayout{context, {}, std::span{&push_constant_range, 1}};
-
-        const std::filesystem::path shader_dir = GetShaderDir() / "just_color_2d";
-        pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                        .Layout(pipeline_layout_)
-                        .VertexShaderFile(shader_dir / "just_color_2d.vert.slang")
-                        .FragmentShaderFile(shader_dir / "just_color_2d.frag.slang")
-                        .Build();
+        const auto shader_dir = GetShaderDir() / "just_color_2d";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "just_color_2d.vert.slang",
+            .fragment = shader_dir / "just_color_2d.frag.slang",
+            .constant_bytes = sizeof(PushConstants),
+        });
     }
 
     void Tick() override
@@ -57,20 +48,14 @@ class QuadApp : public klvk::Application
             push_constants.transform_columns[column] = edt::Vec4f{matrix_column, 0.f};
         }
 
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eVertex,
-            0,
-            sizeof(push_constants),
-            &push_constants);
-        command_buffer.draw(6, 1, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetConstants(std::as_bytes(std::span{&push_constants, 1}));
+        gpu_.Draw(6);
     }
 
 private:
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    klvk::rhi::Pipeline pipeline_;
 };
 
 void Main(int argc, char** argv)

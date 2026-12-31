@@ -1,18 +1,18 @@
-// Port of basic_light_3d.frag: Blinn-style diffuse + specular. Reads the same
-// Scene constant buffer as the vertex stage (set 0, binding 0).
-
 struct Scene
 {
     float4x4 view_projection;
     float4 view_position;
     float4 light_position;
-    float4 light_color;
     float4 object_color;
     float ambient;
     float specular;
 };
 
-[[vk::binding(0, 0)]] ConstantBuffer<Scene> scene;
+#ifdef KLVK_OPENGL
+[[vk::binding(7, 0)]] ConstantBuffer<Scene> scene;
+#else
+[[vk::push_constant]] Scene scene;
+#endif
 
 struct FragmentInput
 {
@@ -31,7 +31,7 @@ float4 main(FragmentInput input): SV_Target
     const float3 reflection_direction = reflect(-light_direction, normal);
     const float highlight = pow(max(dot(view_direction, reflection_direction), 0.0), 64.0);
 
-    float3 lighting = (scene.ambient + diffuse_strength) * scene.light_color.xyz;
-    lighting += scene.specular * highlight * scene.light_color.xyz;
-    return float4(lighting, 1.0) * scene.object_color;
+    float lighting = scene.ambient + diffuse_strength;
+    lighting += scene.specular * highlight;
+    return float4(lighting.xxx, 1.0) * scene.object_color;
 }

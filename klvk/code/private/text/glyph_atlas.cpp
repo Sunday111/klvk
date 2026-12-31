@@ -16,17 +16,22 @@ constexpr u32 kPadding = 1;
 
 }  // namespace
 
+GlyphCache::GlyphCache(const FontFace& face, u32 pixel_size, edt::Vec2<u32> texture_size)
+    : face_(&face),
+      pixel_size_(pixel_size),
+      line_height_(face.GetLineHeight(pixel_size)),
+      texture_size_(texture_size)
+{
+}
+
 GlyphAtlas::GlyphAtlas(
     DeviceContext& context,
     const FontFace& face,
     u32 pixel_size,
     edt::Vec2<u32> texture_size,
     size_t frames_in_flight)
-    : context_(&context),
-      face_(&face),
-      pixel_size_(pixel_size),
-      line_height_(face.GetLineHeight(pixel_size)),
-      texture_size_(texture_size),
+    : GlyphCache(face, pixel_size, texture_size),
+      context_(&context),
       texture_(Texture::CreateEmptyR8(context, texture_size)),
       staging_buffers_(frames_in_flight)
 {
@@ -34,7 +39,7 @@ GlyphAtlas::GlyphAtlas(
 
 GlyphAtlas::~GlyphAtlas() = default;
 
-bool GlyphAtlas::Place(edt::Vec2<u32> size, edt::Vec2<u32>& position)
+bool GlyphCache::Place(edt::Vec2<u32> size, edt::Vec2<u32>& position)
 {
     if (size.x() > texture_size_.x()) return false;
 
@@ -51,7 +56,7 @@ bool GlyphAtlas::Place(edt::Vec2<u32> size, edt::Vec2<u32>& position)
     return true;
 }
 
-bool GlyphAtlas::Add(std::u32string_view codepoints)
+bool GlyphCache::Add(std::u32string_view codepoints)
 {
     bool packed_everything = true;
     for (const char32_t codepoint : codepoints)
@@ -141,7 +146,7 @@ void GlyphAtlas::RecordPendingUploads(vk::CommandBuffer command_buffer, size_t f
     pending_.clear();
 }
 
-std::optional<GlyphAtlas::Glyph> GlyphAtlas::Find(char32_t codepoint) const
+std::optional<GlyphCache::Glyph> GlyphCache::Find(char32_t codepoint) const
 {
     const auto found = glyphs_.find(codepoint);
     if (found == glyphs_.end()) return std::nullopt;

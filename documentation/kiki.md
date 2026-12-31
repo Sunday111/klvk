@@ -274,10 +274,14 @@ uploads glyphs and renders the UI in a color-only pass. [Captures](diagnostics.m
 read the image before this pass. Interactive runs save window settings beside the executable with a
 `.kiki` suffix. Recorded runs include the initial settings for replay.
 
-To show a sampled image, keep a `klvk::RegisteredUiTexture` constructed with `GetUiRenderer()` and the image
-view. Pass its `GetId()` and a display size to `ui.Image`. Keep the registration alive through drawing and
-the underlying Vulkan image and view alive until every frame referencing them completes. Use
-`klvk::TextureViewer` for interactive inspection, as in the [text example](../examples/text/code/private/text_example.cpp).
+To show a sampled image, construct a `klvk::RegisteredUiTexture` with `GetUiRenderer()` and an
+`rhi::Texture`. Pass its `GetId()` and a display size to `ui.Image`. Keep the registration alive through
+drawing. The optional `klvk::UiSampler` controls filtering, addressing and border color on both backends.
+Use `klvk::TextureChannels::Red` to display single-channel coverage as grayscale.
+
+For interactive inspection, keep a `klvk::TextureViewer viewer{"Atlas"}` and call
+`viewer.Draw(*this, texture, "Coverage", nullptr, klvk::TextureChannels::Red)` during `Tick()`.
+The viewer tracks the underlying texture identity across moves and replacements.
 
 For a standalone host, provide a `kiki::Font` implementation with `Measure` and attach it with `SetFont`.
 Keep it alive while the context uses it. Forward pointer, wheel, keyboard and Unicode character events before

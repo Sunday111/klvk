@@ -4,6 +4,7 @@
 #include <slang.h>
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -29,7 +30,22 @@ public:
         const std::string& source,
         const std::filesystem::path& source_path);
 
+    [[nodiscard]] std::string CompileGlsl(const std::string& source, const std::filesystem::path& source_path);
+
 private:
+    struct GlslEntry
+    {
+        std::string source;
+        std::string glsl;
+    };
+
+    [[nodiscard]] Slang::ComPtr<slang::IBlob> Emit(
+        const std::string& source,
+        const std::filesystem::path& source_path,
+        SlangCompileTarget format,
+        const char* profile,
+        ShaderInterface* reflection);
+
     static constexpr std::string_view kTargetProfile = "spirv_1_6";
     static constexpr SlangCompileTarget kTargetFormat = SLANG_SPIRV;
     static constexpr SlangTargetFlags kTargetFlags = kDefaultTargetFlags;
@@ -48,6 +64,7 @@ private:
     static void EnsureSelfContained(slang::IModule& module, const std::filesystem::path& source_path);
 
     std::mutex mutex_;
+    std::map<std::filesystem::path, GlslEntry> glsl_cache_;
     Slang::ComPtr<slang::IGlobalSession> global_session_;
 };
 

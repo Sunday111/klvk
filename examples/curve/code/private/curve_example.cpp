@@ -43,9 +43,9 @@ class CurveApp : public klvk::Application
         SetClearColor({});
         GetWindow().SetSize(1000, 1000);
         GetWindow().SetTitle("Curve Example");
-        spiral_.renderer = std::make_unique<klvk::CurveRenderer2d>(*this);
-        secondary_.renderer = std::make_unique<klvk::CurveRenderer2d>(*this);
-        extreme_.renderer = std::make_unique<klvk::CurveRenderer2d>(*this);
+        spiral_.renderer = std::make_unique<klvk::CurveRenderer2d>(gpu_);
+        secondary_.renderer = std::make_unique<klvk::CurveRenderer2d>(gpu_);
+        extreme_.renderer = std::make_unique<klvk::CurveRenderer2d>(gpu_);
 
         auto points = edt::Math::GenerateSpiralPoints(100, {2.f, 2.f});
         for (size_t i = 0; i != points.size(); ++i)
@@ -106,6 +106,7 @@ class CurveApp : public klvk::Application
         extreme_.Draw(viewport, view);
     }
 
+    klvk::rhi::Graphics gpu_{*this};
     Curve spiral_;
     Curve secondary_;
     Curve extreme_;

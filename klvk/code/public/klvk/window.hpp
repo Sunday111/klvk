@@ -3,12 +3,10 @@
 #include <bitset>
 #include <memory>
 #include <optional>
-#include <vector>
 
 #include "edt/math/matrix.hpp"
 #include "klvk/input.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
 
 namespace klvk
 {
@@ -16,7 +14,6 @@ namespace klvk
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
 class Application;
-class DeviceContext;
 class DiagnosticInputPlayer;
 class DiagnosticInputPlayerTest;
 class GlfwState;
@@ -28,6 +25,7 @@ public:
     ~Window();
 
     [[nodiscard]] bool ShouldClose() const noexcept;
+    void CancelClose() noexcept;
     [[nodiscard]] u32 GetWidth() const noexcept { return width_; }
     [[nodiscard]] u32 GetHeight() const noexcept { return height_; }
     [[nodiscard]] bool IsFocused() const noexcept;
@@ -62,7 +60,6 @@ public:
 
 private:
     friend class Application;
-    friend class DeviceContext;
     friend class DiagnosticInputPlayer;
     friend class DiagnosticInputPlayerTest;
     friend class GlfwState;
@@ -99,10 +96,6 @@ private:
     void OnMouseScroll([[maybe_unused]] float dx, float dy);
     void OnKey(Key key, InputAction action);
     void OnTextInput(u32 codepoint);
-
-    [[nodiscard]] void* GetPlatformHandle() const noexcept;
-    [[nodiscard]] std::vector<const char*> GetRequiredVulkanInstanceExtensions() const;
-    [[nodiscard]] vk::UniqueSurfaceKHR CreateVulkanSurface(vk::Instance instance) const;
 
     struct Impl;
     Application* app_ = nullptr;

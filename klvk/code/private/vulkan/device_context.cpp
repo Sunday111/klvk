@@ -3,6 +3,9 @@
 #include <fmt/core.h>
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <stdexcept>
 #include <vector>
 
 #include "klvk/error_handling.hpp"
@@ -10,7 +13,7 @@
 #include "klvk/shader/shader_cache_manager.hpp"
 #include "klvk/shader/shader_module.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
-#include "klvk/window.hpp"
+#include "vulkan/glfw_surface.hpp"
 
 namespace klvk
 {
@@ -25,7 +28,7 @@ VKAPI_ATTR vk::Bool32 VKAPI_CALL DebugMessengerCallback(
 {
     const auto style = severity >= vk::DebugUtilsMessageSeverityFlagBitsEXT::eError ? fmt::fg(fmt::rgb(255, 0, 0))
                                                                                     : fmt::fg(fmt::rgb(255, 255, 0));
-    fmt::print(style, "[vulkan] {}\n", callback_data->pMessage);
+    fmt::print(stderr, style, "[vulkan] {}\n", callback_data->pMessage);
     return vk::False;
 }
 
@@ -60,6 +63,106 @@ bool HasDeviceExtension(vk::PhysicalDevice device, std::string_view name)
     return false;
 }
 
+rhi::FormatSupport QueryFormat(vk::PhysicalDevice device, vk::Format format, bool depth = false)
+{
+    const auto features = device.getFormatProperties(format).optimalTilingFeatures;
+    using Flags = vk::FormatFeatureFlagBits;
+    rhi::FormatSupport result;
+    result.sampled = bool(features & Flags::eSampledImage);
+    result.attachment = bool(features & (depth ? Flags::eDepthStencilAttachment : Flags::eColorAttachment));
+    result.blend = bool(features & Flags::eColorAttachmentBlend);
+    result.readback = bool(features & Flags::eTransferSrc);
+    if (result.attachment)
+    {
+        const auto usage =
+            depth ? vk::ImageUsageFlagBits::eDepthStencilAttachment : vk::ImageUsageFlagBits::eColorAttachment;
+        vk::ImageFormatProperties properties;
+        if (device.getImageFormatProperties(
+                format,
+                vk::ImageType::e2D,
+                vk::ImageTiling::eOptimal,
+                usage,
+                {},
+                &properties) == vk::Result::eSuccess)
+        {
+            result.sample_counts = static_cast<u32>(properties.sampleCounts);
+        }
+    }
+    return result;
+}
+
+bool SupportsCudaExport(vk::PhysicalDevice device)
+{
+    if (!HasDeviceExtension(device, vk::KHRExternalMemoryFdExtensionName)) return false;
+
+    constexpr auto type = vk::ExternalMemoryHandleTypeFlagBits::eOpaqueFd;
+    const auto info = vk::PhysicalDeviceExternalBufferInfo{}
+                          .setUsage(vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst)
+                          .setHandleType(type);
+    const auto properties = device.getExternalBufferProperties(info).externalMemoryProperties;
+    return (properties.externalMemoryFeatures & vk::ExternalMemoryFeatureFlagBits::eExportable) &&
+           (properties.compatibleHandleTypes & type);
+}
+
+rhi::DeviceCapabilities
+QueryCapabilities(vk::PhysicalDevice device, vk::QueueFlags queue_flags, const vk::PhysicalDeviceFeatures& features)
+{
+    const auto chain = device.getProperties2<
+        vk::PhysicalDeviceProperties2,
+        vk::PhysicalDeviceIDProperties,
+        vk::PhysicalDeviceDriverProperties>();
+    const auto& props = chain.get<vk::PhysicalDeviceProperties2>().properties;
+    const auto& driver = chain.get<vk::PhysicalDeviceDriverProperties>();
+    const auto& limits = props.limits;
+    rhi::DeviceCapabilities caps;
+    caps.backend = rhi::Backend::Vulkan;
+    caps.name = props.deviceName.data();
+    caps.software = props.deviceType == vk::PhysicalDeviceType::eCpu;
+    caps.driver = fmt::format("{} {}", driver.driverName.data(), driver.driverInfo.data());
+    caps.version = fmt::format(
+        "{}.{}.{}",
+        VK_API_VERSION_MAJOR(props.apiVersion),
+        VK_API_VERSION_MINOR(props.apiVersion),
+        VK_API_VERSION_PATCH(props.apiVersion));
+    std::ranges::copy(chain.get<vk::PhysicalDeviceIDProperties>().deviceUUID, caps.device_uuid.begin());
+    caps.limits.max_texture_size = limits.maxImageDimension2D;
+    caps.limits.max_sampled_textures =
+        std::min(limits.maxPerStageDescriptorSampledImages, limits.maxPerStageDescriptorSamplers);
+    caps.limits.max_vertex_attributes = limits.maxVertexInputAttributes;
+    caps.limits.uniform_alignment = limits.minUniformBufferOffsetAlignment;
+    caps.limits.storage_alignment = limits.minStorageBufferOffsetAlignment;
+    caps.limits.max_uniform_range = limits.maxUniformBufferRange;
+    caps.limits.max_storage_range = limits.maxStorageBufferRange;
+    std::ranges::copy(limits.maxComputeWorkGroupCount, caps.limits.max_dispatch.begin());
+
+    using rhi::Format;
+    caps[Format::R8Unorm] = QueryFormat(device, vk::Format::eR8Unorm);
+    caps[Format::RGBA8Unorm] = QueryFormat(device, vk::Format::eR8G8B8A8Unorm);
+    caps[Format::RGBA32Float] = QueryFormat(device, vk::Format::eR32G32B32A32Sfloat);
+    caps[Format::DepthStencil] = QueryFormat(device, vk::Format::eD32SfloatS8Uint, true);
+    if (!caps[Format::DepthStencil].attachment)
+        caps[Format::DepthStencil] = QueryFormat(device, vk::Format::eD24UnormS8Uint, true);
+    caps[Format::Depth] = caps[Format::DepthStencil].attachment ? caps[Format::DepthStencil]
+                                                                : QueryFormat(device, vk::Format::eD32Sfloat, true);
+
+    using rhi::Feature;
+    caps[Feature::Depth] = caps[Format::Depth].attachment;
+    caps[Feature::Stencil] = caps[Format::DepthStencil].attachment;
+    caps[Feature::Wireframe] = features.fillModeNonSolid;
+    caps[Feature::Compute] = bool(queue_flags & vk::QueueFlagBits::eCompute);
+    caps[Feature::Geometry] = features.geometryShader;
+    caps[Feature::LargePoints] = features.largePoints && limits.pointSizeRange[1] >= 15.f;
+    caps[Feature::Tessellation] = features.tessellationShader;
+    const auto& accumulation = caps[Format::RGBA32Float];
+    const auto float_features = device.getFormatProperties(vk::Format::eR32G32B32A32Sfloat).optimalTilingFeatures;
+    caps[Feature::FloatAccumulation] = accumulation.attachment && accumulation.blend && accumulation.sampled &&
+                                       (float_features & vk::FormatFeatureFlagBits::eSampledImageFilterLinear);
+    // The CUDA application additionally checks runtime visibility and matches device UUIDs.
+    constexpr u32 kNvidiaVendorId = 0x10de;
+    caps[Feature::CudaInterop] = props.vendorID == kNvidiaVendorId && SupportsCudaExport(device);
+    return caps;
+}
+
 }  // namespace
 
 DeviceContext::DeviceContext(Window* presentation_window) : DeviceContext(presentation_window, Settings{}) {}
@@ -69,8 +172,8 @@ DeviceContext::DeviceContext(Window* presentation_window, const Settings& settin
     InitializeVulkanDispatcher();
     presentation_enabled_ = presentation_window != nullptr;
     CreateInstance(settings, presentation_window);
-    if (presentation_window) surface_ = presentation_window->CreateVulkanSurface(instance_.get());
-    PickPhysicalDevice();
+    if (presentation_window) surface_ = CreateVulkanSurface(*presentation_window, instance_.get());
+    PickPhysicalDevice(settings);
     CreateDevice();
     CreateAllocator();
 
@@ -139,14 +242,14 @@ void DeviceContext::CreateInstance(const Settings& settings, const Window* prese
     std::vector<const char*> extensions;
     if (presentation_window)
     {
-        extensions = presentation_window->GetRequiredVulkanInstanceExtensions();
+        extensions = GetRequiredVulkanInstanceExtensions(*presentation_window);
     }
 
     std::vector<const char*> layers;
     const bool validation = settings.enable_validation && HasLayer("VK_LAYER_KHRONOS_validation");
     if (settings.enable_validation && !validation)
     {
-        fmt::print("klvk: VK_LAYER_KHRONOS_validation requested but is not available\n");
+        fmt::print(stderr, "klvk: VK_LAYER_KHRONOS_validation requested but is not available\n");
     }
 
     auto create_info = vk::InstanceCreateInfo{}.setPApplicationInfo(&app_info);
@@ -179,12 +282,19 @@ void DeviceContext::CreateInstance(const Settings& settings, const Window* prese
     }
 }
 
-void DeviceContext::PickPhysicalDevice()
+void DeviceContext::PickPhysicalDevice(const Settings& settings)
 {
     const auto devices = instance_->enumeratePhysicalDevices();
     ErrorHandling::Ensure(!devices.empty(), "No Vulkan devices found");
 
-    int best_score = -1;
+    struct Adapter
+    {
+        vk::PhysicalDevice device;
+        u32 graphics_family;
+    };
+    std::vector<Adapter> adapters;
+    std::vector<rhi::DeviceCapabilities> candidates;
+    std::string rejected;
     for (vk::PhysicalDevice device : devices)
     {
         const vk::PhysicalDeviceProperties properties = device.getProperties();
@@ -210,23 +320,44 @@ void DeviceContext::PickPhysicalDevice()
             if (!presentation_enabled_ || device.getSurfaceSupportKHR(family, surface_.get()))
             {
                 graphics_family = family;
-                break;
+                if (families[family].queueFlags & vk::QueueFlagBits::eCompute) break;
             }
         }
         if (!graphics_family) continue;
 
-        int score = 1;
-        if (properties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) score += 1000;
-        if (properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu) score += 100;
-
-        if (score > best_score)
+        auto capabilities = QueryCapabilities(
+            device,
+            families[*graphics_family].queueFlags,
+            features.get<vk::PhysicalDeviceFeatures2>().features);
+        if (settings.accept_adapter && !settings.accept_adapter(capabilities))
         {
-            best_score = score;
-            physical_device_ = device;
-            graphics_queue_family_ = *graphics_family;
+            if (!rejected.empty()) rejected += ", ";
+            rejected += capabilities.name;
+            continue;
         }
+
+        adapters.push_back({device, *graphics_family});
+        candidates.push_back(std::move(capabilities));
     }
 
+    const auto ranked = rhi::Rank(candidates, settings.rendering, settings.requirements);
+    if (!ranked.empty())
+    {
+        const auto index = ranked.front();
+        capabilities_ = std::move(candidates.at(index));
+        resolution_ = rhi::Resolve(capabilities_, settings.rendering, settings.requirements);
+        physical_device_ = adapters.at(index).device;
+        graphics_queue_family_ = adapters.at(index).graphics_family;
+    }
+    else if (!candidates.empty())
+    {
+        throw std::runtime_error(rhi::Resolve(candidates.front(), settings.rendering, settings.requirements).error);
+    }
+
+    // Policy rejections are an expected step of automatic backend selection.
+    if (!physical_device_ && !rejected.empty())
+        throw std::runtime_error(
+            "No Vulkan adapter matched the requested graphics configuration. Rejected devices: " + rejected);
     if (presentation_enabled_)
     {
         ErrorHandling::Ensure(
@@ -242,7 +373,7 @@ void DeviceContext::PickPhysicalDevice()
             "queue found");
     }
 
-    fmt::print("klvk: using device {}\n", physical_device_.getProperties().deviceName.data());
+    fmt::print(stderr, "klvk: using device {}\n", physical_device_.getProperties().deviceName.data());
 }
 
 void DeviceContext::CreateDevice()
@@ -251,16 +382,12 @@ void DeviceContext::CreateDevice()
     const std::array queue_infos{
         vk::DeviceQueueCreateInfo{}.setQueueFamilyIndex(graphics_queue_family_).setQueuePriorities(priorities)};
 
-    const vk::PhysicalDeviceFeatures supported_features = physical_device_.getFeatures();
-    geometry_shader_enabled_ = supported_features.geometryShader == vk::True;
-    tessellation_shader_enabled_ = supported_features.tessellationShader == vk::True;
-    fill_mode_non_solid_enabled_ = supported_features.fillModeNonSolid == vk::True;
-
     auto features2 = vk::PhysicalDeviceFeatures2{}.setFeatures(
         vk::PhysicalDeviceFeatures{}
-            .setGeometryShader(supported_features.geometryShader)
-            .setTessellationShader(supported_features.tessellationShader)
-            .setFillModeNonSolid(supported_features.fillModeNonSolid));
+            .setGeometryShader(IsGeometryShaderEnabled())
+            .setTessellationShader(IsTessellationShaderEnabled())
+            .setLargePoints(resolution_.Enabled(rhi::Feature::LargePoints))
+            .setFillModeNonSolid(IsFillModeNonSolidEnabled()));
     auto features11 = vk::PhysicalDeviceVulkan11Features{}.setShaderDrawParameters(true);
     auto features13 = vk::PhysicalDeviceVulkan13Features{}.setSynchronization2(true).setDynamicRendering(true);
 

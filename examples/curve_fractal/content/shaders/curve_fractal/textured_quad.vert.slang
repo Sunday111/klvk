@@ -12,8 +12,14 @@ static const float2 corners[6] = {
 };
 
 [shader("vertex")]
+#ifdef KLVK_OPENGL
+VertexOutput main()
+{
+    const uint vertex_index = klvkVertexID();
+#else
 VertexOutput main(uint vertex_index: SV_VertexID)
 {
+#endif
     const float2 position = corners[vertex_index];
     VertexOutput output;
     output.position = float4(position, 0.0, 1.0);

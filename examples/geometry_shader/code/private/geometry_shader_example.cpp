@@ -6,15 +6,9 @@
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/integral_aliases.hpp"
-#include "klvk/vulkan/descriptor_sets.hpp"
-#include "klvk/vulkan/device_context.hpp"
-#include "klvk/vulkan/gpu_buffer.hpp"
-#include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "klvk/vulkan/vulkan.hpp"
-#include "klvk/vulkan/vulkan_common.hpp"
+#include "klvk/rhi/graphics.hpp"
 #include "klvk/window.hpp"
 
-// The shader ABI stores this beside u32 padding; shrinking it would break Object's std430 layout.
 enum class ShapeType : u32  // NOLINT(performance-enum-size)
 {
     Quad = 0,
@@ -22,21 +16,23 @@ enum class ShapeType : u32  // NOLINT(performance-enum-size)
     Triangle
 };
 
-// Matches the Object struct in points_to_quads_2d.vert (std430).
 struct Object
 {
     std::array<edt::Vec4f, 3> transform_columns{};
     edt::Vec4u8 color{};
     ShapeType type = ShapeType::Quad;
-    u32 padding0 = 0;
-    u32 padding1 = 0;
 };
-
-static_assert(sizeof(Object) == 64);
 
 class GeometryShaderApp : public klvk::Application
 {
     static constexpr size_t kMaxObjects = 1000;
+
+    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    {
+        klvk::rhi::Requirements requirements;
+        requirements[klvk::rhi::Feature::Geometry] = true;
+        return requirements;
+    }
 
     void Initialize() override
     {
@@ -46,11 +42,6 @@ class GeometryShaderApp : public klvk::Application
         GetWindow().SetSize(2000, 2000);
         GetWindow().SetTitle("Geometry Shader Quads");
 
-        klvk::DeviceContext& context = GetDeviceContext();
-        klvk::ErrorHandling::Ensure(
-            context.IsGeometryShaderEnabled(),
-            "This example requires a device with geometry shader support");
-
         objects_.resize(kMaxObjects);
         std::mt19937 rnd;  // NOLINT
         std::uniform_int_distribution<u32> type_distribution(0, 2);
@@ -59,35 +50,25 @@ class GeometryShaderApp : public klvk::Application
             object.type = static_cast<ShapeType>(type_distribution(rnd));
         }
 
-        // One storage buffer and descriptor set per frame in flight
-        descriptor_sets_ = klvk::DescriptorSets::Builder(context)
-                               .Binding(0, vk::DescriptorType::eStorageBuffer, vk::ShaderStageFlagBits::eVertex)
-                               .Build(kFramesInFlight);
-        for (size_t index = 0; index != kFramesInFlight; ++index)
-        {
-            object_buffers_[index] =
-                klvk::GpuBuffer(context, vk::BufferUsageFlagBits::eStorageBuffer, kMaxObjects * sizeof(Object), true);
-            descriptor_sets_.WriteBuffer(index, 0, object_buffers_[index].GetHandle(), vk::WholeSize);
-        }
-
-        // Pipeline with a geometry stage
-        {
-            const vk::PushConstantRange push_constant_range =
-                vk::PushConstantRange{}.setStageFlags(vk::ShaderStageFlagBits::eFragment).setSize(sizeof(float));
-            const auto set_layout = descriptor_sets_.GetLayoutView();
-            pipeline_layout_ =
-                klvk::PipelineLayout{context, std::span{&set_layout, 1}, std::span{&push_constant_range, 1}};
-
-            const std::filesystem::path shader_dir = GetShaderDir() / "points_to_quads_2d";
-            pipeline_ = klvk::GraphicsPipelineBuilder(*this)
-                            .Layout(pipeline_layout_)
-                            .VertexShaderFile(shader_dir / "points_to_quads_2d.vert.slang")
-                            .GeometryShaderFile(shader_dir / "points_to_quads_2d.geom.slang")
-                            .FragmentShaderFile(shader_dir / "points_to_quads_2d.frag.slang")
-                            .Topology(vk::PrimitiveTopology::ePointList)
-                            .AlphaBlend()
-                            .Build();
-        }
+        for (auto& buffer : object_buffers_)
+            buffer = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, kMaxObjects * sizeof(Object));
+        const auto shader_dir = GetShaderDir() / "points_to_quads_2d";
+        pipeline_ = gpu_.CreatePipeline({
+            .vertex = shader_dir / "points_to_quads_2d.vert.slang",
+            .fragment = shader_dir / "points_to_quads_2d.frag.slang",
+            .bindings = {{0, sizeof(Object)}},
+            .attributes =
+                {{0, 0, klvk::rhi::VertexFormat::Float4, 0},
+                 {1, 0, klvk::rhi::VertexFormat::Float4, 16},
+                 {2, 0, klvk::rhi::VertexFormat::Float4, 32},
+                 {3, 0, klvk::rhi::VertexFormat::RGBA8, offsetof(Object, color)},
+                 {4, 0, klvk::rhi::VertexFormat::UInt, offsetof(Object, type)}},
+            .constant_bytes = sizeof(float),
+            .blend = klvk::rhi::Blend::Straight,
+            .topology = klvk::rhi::Topology::PointList,
+            .constant_stage = klvk::rhi::Stage::Fragment,
+            .geometry = shader_dir / "points_to_quads_2d.geom.slang",
+        });
     }
 
     void Tick() override
@@ -109,7 +90,7 @@ class GeometryShaderApp : public klvk::Application
         for (const size_t i : std::views::iota(size_t{0}, n))
         {
             const auto fi = static_cast<float>(i);
-            const float k = fi / static_cast<float>(n - 1);
+            const float k = n > 1 ? fi / static_cast<float>(n - 1) : 0.f;
             const float rotation_around_origin = edt::Math::DegToRad(15.f - 6 * k) * fi - spiral_rotation;
 
             auto model = edt::Math::ScaleMatrix(edt::Vec2f{1, 1} * (0.01f + k * 0.02f));
@@ -129,31 +110,18 @@ class GeometryShaderApp : public klvk::Application
         const size_t frame_index = GetFrameInFlightIndex();
         object_buffers_[frame_index].Write(std::as_bytes(std::span{objects_}.first(n)));
 
-        vk::CommandBuffer command_buffer = GetCurrentCommandBuffer();
-        const vk::DescriptorSet descriptor_set = descriptor_sets_.Get(frame_index);
-        command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_.get());
-        command_buffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            pipeline_layout_.GetHandle(),
-            0,
-            std::span{&descriptor_set, 1},
-            {});
-        command_buffer.pushConstants(
-            pipeline_layout_.GetHandle(),
-            vk::ShaderStageFlagBits::eFragment,
-            0,
-            sizeof(figure_border_),
-            &figure_border_);
-        command_buffer.draw(static_cast<u32>(n), 1, 0, 0);
+        gpu_.SetPipeline(pipeline_);
+        gpu_.SetVertexBuffer(0, object_buffers_[frame_index]);
+        gpu_.SetConstants(std::as_bytes(std::span{&figure_border_, 1}));
+        gpu_.Draw(static_cast<u32>(n));
     }
 
 private:
     float figure_border_ = 0.05f;
     std::vector<Object> objects_;
-    klvk::DescriptorSets descriptor_sets_;
-    std::array<klvk::GpuBuffer, kFramesInFlight> object_buffers_{};
-    klvk::PipelineLayout pipeline_layout_;
-    vk::UniquePipeline pipeline_;
+    klvk::rhi::Graphics gpu_{*this};
+    std::array<klvk::rhi::Buffer, kFramesInFlight> object_buffers_;
+    klvk::rhi::Pipeline pipeline_;
 };
 
 void Main(int argc, char** argv)

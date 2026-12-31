@@ -9,6 +9,7 @@
 
 #include "kiki/ui.hpp"
 #include "klvk/application.hpp"
+#include "klvk/rhi/graphics.hpp"
 
 namespace klvk
 {
@@ -19,33 +20,30 @@ constexpr float kMaximumZoom = 16.f;
 constexpr float kWheelZoomStep = 1.2f;
 
 constexpr std::array kFilterChoices{
-    std::pair{std::string_view{"Nearest"}, vk::Filter::eNearest},
-    std::pair{std::string_view{"Linear"}, vk::Filter::eLinear},
+    std::pair{std::string_view{"Nearest"}, UiSampler::Filter::Nearest},
+    std::pair{std::string_view{"Linear"}, UiSampler::Filter::Linear},
 };
 constexpr std::array kAddressChoices{
-    std::pair{std::string_view{"Repeat"}, vk::SamplerAddressMode::eRepeat},
-    std::pair{std::string_view{"Mirrored repeat"}, vk::SamplerAddressMode::eMirroredRepeat},
-    std::pair{std::string_view{"Clamp to edge"}, vk::SamplerAddressMode::eClampToEdge},
-    std::pair{std::string_view{"Clamp to border"}, vk::SamplerAddressMode::eClampToBorder},
+    std::pair{std::string_view{"Repeat"}, UiSampler::Address::Repeat},
+    std::pair{std::string_view{"Mirrored repeat"}, UiSampler::Address::MirroredRepeat},
+    std::pair{std::string_view{"Clamp to edge"}, UiSampler::Address::ClampToEdge},
+    std::pair{std::string_view{"Clamp to border"}, UiSampler::Address::ClampToBorder},
 };
 constexpr std::array kBorderColorChoices{
-    std::pair{std::string_view{"Transparent black (float)"}, vk::BorderColor::eFloatTransparentBlack},
-    std::pair{std::string_view{"Transparent black (integer)"}, vk::BorderColor::eIntTransparentBlack},
-    std::pair{std::string_view{"Opaque black (float)"}, vk::BorderColor::eFloatOpaqueBlack},
-    std::pair{std::string_view{"Opaque black (integer)"}, vk::BorderColor::eIntOpaqueBlack},
-    std::pair{std::string_view{"Opaque white (float)"}, vk::BorderColor::eFloatOpaqueWhite},
-    std::pair{std::string_view{"Opaque white (integer)"}, vk::BorderColor::eIntOpaqueWhite},
+    std::pair{std::string_view{"Transparent black"}, UiSampler::Border::TransparentBlack},
+    std::pair{std::string_view{"Opaque black"}, UiSampler::Border::OpaqueBlack},
+    std::pair{std::string_view{"Opaque white"}, UiSampler::Border::OpaqueWhite},
 };
 }  // namespace
 
 void TextureViewer::Draw(
     Application& app,
-    vk::ImageView image_view,
-    edt::Vec2<u32> size,
+    const rhi::Texture& texture,
     std::string_view description,
     bool* open,
     TextureChannels channels)
 {
+    const auto size = texture.Size();
     auto& ui = app.GetUi();
     if (!ui.MouseDown(kiki::ButtonId::Middle)) panning_ = false;
     const auto viewport = ui.Size();
@@ -67,11 +65,11 @@ void TextureViewer::Draw(
 
     auto& renderer = app.GetUiRenderer();
     if (DrawSamplerControls(ui) || !registered_texture_ || registered_renderer_ != &renderer ||
-        registered_view_ != image_view || registered_channels_ != channels)
+        registered_id_ != texture.Id() || registered_channels_ != channels)
     {
-        registered_texture_.emplace(renderer, image_view, sampler_info_, channels);
+        registered_texture_.emplace(renderer, texture, sampler_info_, channels);
         registered_renderer_ = &renderer;
-        registered_view_ = image_view;
+        registered_id_ = texture.Id();
         registered_channels_ = channels;
     }
 
@@ -137,13 +135,13 @@ bool TextureViewer::DrawSamplerControls(kiki::Context& ui)
     {
         return ui.Combo<T>(label, value, choices).Apply(value);
     };
-    bool changed = combo("Magnification", sampler_info_.magFilter, kFilterChoices);
-    changed |= combo("Minification", sampler_info_.minFilter, kFilterChoices);
-    changed |= combo("Horizontal address", sampler_info_.addressModeU, kAddressChoices);
-    changed |= combo("Vertical address", sampler_info_.addressModeV, kAddressChoices);
-    if (sampler_info_.addressModeU == vk::SamplerAddressMode::eClampToBorder ||
-        sampler_info_.addressModeV == vk::SamplerAddressMode::eClampToBorder)
-        changed |= combo("Border color", sampler_info_.borderColor, kBorderColorChoices);
+    bool changed = combo("Magnification", sampler_info_.magnification, kFilterChoices);
+    changed |= combo("Minification", sampler_info_.minification, kFilterChoices);
+    changed |= combo("Horizontal address", sampler_info_.horizontal, kAddressChoices);
+    changed |= combo("Vertical address", sampler_info_.vertical, kAddressChoices);
+    if (sampler_info_.horizontal == UiSampler::Address::ClampToBorder ||
+        sampler_info_.vertical == UiSampler::Address::ClampToBorder)
+        changed |= combo("Border color", sampler_info_.border, kBorderColorChoices);
     return changed;
 }
 }  // namespace klvk

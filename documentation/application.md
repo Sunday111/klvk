@@ -9,8 +9,8 @@ Override only the stages an application needs and call the corresponding base im
 
 | Stage | Purpose |
 | --- | --- |
-| `Initialize` | Create the window backend, Vulkan device, render target, frame resources, shader cache and Kiki context before application resources. |
-| `PreTick` | Begin the frame and its dynamic-rendering pass. |
+| `Initialize` | Create the window backend, graphics device, render target, frame resources, shader cache and Kiki context before application resources. |
+| `PreTick` | Begin the frame and prepare the display target. |
 | `BeforeSwapchainRender` | Record work immediately before the presentation target pass. Useful for transfers or offscreen passes. |
 | `Tick` | Update [Kiki widgets](kiki.md) and record application drawing commands inside the active presentation pass. |
 | `PostTick` | Finish UI and frame recording. |
@@ -52,7 +52,7 @@ returns the optional frame limit. To read or serialize a configuration independe
 
 During the interval from `PreTick` through `PostTick`:
 
-- `GetCurrentCommandBuffer()` returns the primary command buffer currently being recorded.
+- `Vulkan().GetCurrentCommandBuffer()` returns the primary command buffer currently being recorded.
 - `GetFrameInFlightIndex()` selects the current copy of per-frame resources.
 - `Tick` runs inside a dynamic-rendering pass targeting the current presentation image.
 - The viewport and scissor cover the current framebuffer unless application code changes them.
@@ -107,9 +107,13 @@ constructing paths from the current working directory.
 
 ## Device access
 
-`GetDeviceContext()` exposes the Vulkan instance, physical and logical devices, graphics queue, queue family, and VMA
-allocator. It also owns shader compilation and one-time command submission. `GetSwapchainFormat()` returns the current
-presentation color format, including the fixed offscreen format in offscreen mode; `GetDepthFormat()` returns the
+Use `GetCapabilities()` for driver support and `GetResolution()` for permitted features. Include
+`<klvk/rhi/vulkan.hpp>` only for native Vulkan work. Require that backend through
+`GetGraphicsRequirements()` before calling `Vulkan()`.
+
+`Vulkan().GetDeviceContext()` exposes the Vulkan instance, physical and logical devices, graphics queue, queue family, and VMA
+allocator. It also owns shader compilation and one-time command submission. `Vulkan().GetSwapchainFormat()` returns the current
+presentation color format, including the fixed offscreen format in offscreen mode; `Vulkan().GetDepthFormat()` returns the
 chosen depth-stencil format.
 
 Application code owns every resource it creates and must keep it alive for as long as submitted commands can use it.

@@ -15,6 +15,7 @@ from typing import Any
 
 SUITE_DIRECTORY = Path(__file__).resolve().parent
 DEFAULT_SUITE = SUITE_DIRECTORY / "suite.json"
+GRAPHICS_APIS = ("auto", "vulkan", "opengl")
 
 
 class SmokeTestError(RuntimeError):
@@ -32,6 +33,7 @@ class Image:
 class Comparison:
     exact: bool
     changed_pixels: int
+    high_delta_pixels: int
     total_pixels: int
     maximum_channel_delta: int
     mean_absolute_channel_delta: float
@@ -152,19 +154,12 @@ def capture(args: argparse.Namespace) -> None:
             (case_output / filename).unlink(missing_ok=True)
 
         print(f"\n=== {case['name']} ({case['target']}) ===", flush=True)
-        subprocess.run(
-            [
-                args.yae,
-                "run",
-                case["target"],
-                "--",
-                "--klvk",
-                "run",
-                str(generated_config),
-            ],
-            cwd=project_directory,
-            check=True,
-        )
+        command = ([str(args.bin_dir.resolve() / case["target"])] if args.bin_dir
+                   else [args.yae, "run", case["target"], "--"])
+        command.extend(["--klvk", "run", str(generated_config)])
+        if args.api:
+            command.extend(["--api", args.api])
+        subprocess.run(command, cwd=project_directory, check=True)
         missing = [filename for filename in filenames if not (case_output / filename).is_file()]
         if missing:
             raise SmokeTestError(f"Case '{case['name']}' did not produce: {', '.join(missing)}")
@@ -173,6 +168,7 @@ def capture(args: argparse.Namespace) -> None:
     repository = SUITE_DIRECTORY.parent.parent
     manifest = {
         "version": 1,
+        "requested_api": args.api,
         "klvk_revision": git_output(repository, ["rev-parse", "HEAD"]),
         "klvk_dirty": bool(git_output(repository, ["status", "--porcelain"])),
         "suite": str(suite_path),
@@ -215,6 +211,7 @@ def compare_images(baseline_path: Path, candidate_path: Path, diff_path: Path) -
         )
 
     changed_pixels = 0
+    high_delta_pixels = 0
     maximum_delta = 0
     total_delta = 0
     diff = bytearray(len(baseline.pixels))
@@ -227,6 +224,7 @@ def compare_images(baseline_path: Path, candidate_path: Path, diff_path: Path) -
             maximum_delta = max(maximum_delta, delta)
             pixel_changed |= delta != 0
         changed_pixels += int(pixel_changed)
+        high_delta_pixels += max(diff[offset:offset + 3]) > 32
 
     diff_path.parent.mkdir(parents=True, exist_ok=True)
     diff_path.write_bytes(
@@ -235,6 +233,7 @@ def compare_images(baseline_path: Path, candidate_path: Path, diff_path: Path) -
     return Comparison(
         exact=changed_pixels == 0,
         changed_pixels=changed_pixels,
+        high_delta_pixels=high_delta_pixels,
         total_pixels=baseline.width * baseline.height,
         maximum_channel_delta=maximum_delta,
         mean_absolute_channel_delta=total_delta / len(diff),
@@ -247,11 +246,14 @@ def validate_capture_manifest(
     directory: Path,
     cases: list[dict[str, str]],
     suite_path: Path,
-) -> None:
+) -> str | None:
     manifest_path = directory / "manifest.json"
     manifest = load_json(manifest_path)
     if manifest.get("version") != 1 or not isinstance(manifest.get("cases"), list):
         raise SmokeTestError(f"Capture manifest '{manifest_path}' is invalid")
+    requested_api = manifest.get("requested_api")
+    if requested_api is not None and requested_api not in GRAPHICS_APIS:
+        raise SmokeTestError(f"Capture manifest '{manifest_path}' has an invalid requested API")
     if manifest.get("suite_fingerprint") != suite_fingerprint(suite_path, cases):
         raise SmokeTestError(f"Capture manifest '{manifest_path}' was produced from a different suite definition")
 
@@ -276,6 +278,7 @@ def validate_capture_manifest(
     ]
     if actual != expected:
         raise SmokeTestError(f"Capture manifest '{manifest_path}' does not match the selected suite")
+    return requested_api
 
 
 def compare(args: argparse.Namespace) -> None:
@@ -285,10 +288,19 @@ def compare(args: argparse.Namespace) -> None:
     baseline = args.baseline.resolve()
     candidate = args.candidate.resolve()
     diff_output = args.diff_output.resolve()
-    validate_capture_manifest(baseline, cases, suite_path)
-    validate_capture_manifest(candidate, cases, suite_path)
+    baseline_api = validate_capture_manifest(baseline, cases, suite_path)
+    candidate_api = validate_capture_manifest(candidate, cases, suite_path)
+    print(f"Requested APIs: {baseline_api or 'project default'} vs {candidate_api or 'project default'}")
     report_cases: list[dict[str, Any]] = []
     changed_images = 0
+    failures = 0
+    if args.cross_api:
+        if {baseline_api, candidate_api} != {"vulkan", "opengl"}:
+            raise SmokeTestError("Cross-API comparison requires explicit Vulkan and OpenGL captures")
+        if not 0 <= args.max_mean_delta <= 255 or not 0 <= args.max_outlier_fraction <= 1:
+            raise SmokeTestError("Invalid cross-API thresholds")
+    elif args.max_mean_delta != 0.5 or args.max_outlier_fraction != 0.01:
+        raise SmokeTestError("Tolerance options require --cross-api")
 
     print("case                     capture           pixels changed      max Δ    mean |Δ|")
     print("-----------------------  ----------------  ------------------  -------  ----------")
@@ -305,6 +317,11 @@ def compare(args: argparse.Namespace) -> None:
                 diff_output / case["name"] / filename,
             )
             changed_images += int(not comparison.exact)
+            passed = comparison.exact
+            if args.cross_api:
+                passed = (comparison.mean_absolute_channel_delta <= args.max_mean_delta and
+                          comparison.high_delta_pixels <= args.max_outlier_fraction * comparison.total_pixels)
+            failures += int(not passed)
             print(
                 f"{case['name']:<23}  {filename:<16}  "
                 f"{comparison.changed_pixels:>8}/{comparison.total_pixels:<9}  "
@@ -315,6 +332,7 @@ def compare(args: argparse.Namespace) -> None:
                 {
                     "case": case["name"],
                     "capture": filename,
+                    "passed": passed,
                     **asdict(comparison),
                 }
             )
@@ -323,15 +341,21 @@ def compare(args: argparse.Namespace) -> None:
         "version": 1,
         "baseline": str(baseline),
         "candidate": str(candidate),
+        "baseline_requested_api": baseline_api,
+        "candidate_requested_api": candidate_api,
         "changed_images": changed_images,
+        "failed_images": failures,
+        "cross_api": args.cross_api,
+        "max_mean_delta": args.max_mean_delta if args.cross_api else 0,
+        "max_outlier_fraction": args.max_outlier_fraction if args.cross_api else 0,
         "comparisons": report_cases,
     }
     diff_output.mkdir(parents=True, exist_ok=True)
     (diff_output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"\n{len(report_cases) - changed_images}/{len(report_cases)} images match exactly.")
     print(f"Absolute RGB difference images and report: {diff_output}")
-    if changed_images:
-        raise SmokeTestError(f"{changed_images} smoke-test image(s) differ")
+    if failures:
+        raise SmokeTestError(f"{failures} smoke-test image(s) exceed the comparison limits")
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -343,12 +367,19 @@ def make_parser() -> argparse.ArgumentParser:
     capture_parser.add_argument("--project-dir", type=Path, help="consumer yae project (default: verlet/main)")
     capture_parser.add_argument("--output", type=Path, required=True, help="capture output directory")
     capture_parser.add_argument("--yae", default="yae", help="yae executable (default: %(default)s)")
+    capture_parser.add_argument(
+        "--api", choices=GRAPHICS_APIS, help="override the graphics API for every example (default: project settings)"
+    )
+    capture_parser.add_argument("--bin-dir", type=Path, help="use already built executables in this directory")
     capture_parser.set_defaults(function=capture)
 
     compare_parser = subparsers.add_parser("compare", help="compare two capture directories")
     compare_parser.add_argument("--baseline", type=Path, required=True, help="main-branch captures")
     compare_parser.add_argument("--candidate", type=Path, required=True, help="candidate-branch captures")
     compare_parser.add_argument("--diff-output", type=Path, required=True, help="difference image/report directory")
+    compare_parser.add_argument("--cross-api", action="store_true", help="allow bounded differences between APIs")
+    compare_parser.add_argument("--max-mean-delta", type=float, default=0.5, help="mean absolute RGB error per image")
+    compare_parser.add_argument("--max-outlier-fraction", type=float, default=0.01, help="fraction of pixels with any channel error over 32")
     compare_parser.set_defaults(function=compare)
     return parser
 

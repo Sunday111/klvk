@@ -36,7 +36,7 @@ klvk requires Vulkan 1.3 and records presentation with dynamic rendering rather 
 The application controls the current color, depth, and stencil attachment formats, and pipeline creation declares
 matching formats through `vk::PipelineRenderingCreateInfo`.
 
-`GetCurrentCommandBuffer` is valid only during the active frame. Inside `Tick`, it is already inside the application's
+`Vulkan().GetCurrentCommandBuffer()` is valid only during the active frame. Inside `Tick`, it is already inside the application's
 presentation pass. Record custom passes and the transitions around them in `BeforeSwapchainRender`.
 
 ## Synchronization responsibilities
