@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "graphics/shader/shader_reflection_json.hpp"
 #include "klvk/error_handling.hpp"
-#include "shader/shader_reflection_json.hpp"
 #include "shader_cache_hash.hpp"
 
 namespace klvk

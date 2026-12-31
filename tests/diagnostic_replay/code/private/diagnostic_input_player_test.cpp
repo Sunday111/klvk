@@ -1,4 +1,4 @@
-#include "diagnostics/diagnostic_input_player.hpp"
+#include "diagnostics/replay/diagnostic_input_player.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -14,7 +14,7 @@
 
 #include "diagnostic_test_support.hpp"
 #include "diagnostics/diagnostic_runner.hpp"
-#include "diagnostics/input_recorder.hpp"
+#include "diagnostics/replay/input_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
 #include "klvk/application.hpp"
 #include "klvk/camera/camera_3d.hpp"

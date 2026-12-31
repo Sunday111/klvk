@@ -2,7 +2,7 @@
 
 Kiki is a C++23 widget library. Link the `kiki` module for a CPU-only interface with an `edt` dependency.
 Link `klvk` for an application that supplies window events, font measurement, texture registration and Vulkan
-drawing. Both use [`kiki::Context`](../kiki/code/public/kiki/ui.hpp). Each context owns its widget tree, input
+drawing. Both use [`kiki::Context`](../modules/kiki/code/public/kiki/ui.hpp). Each context owns its widget tree, input
 state and styles.
 
 ## Create a panel once
@@ -45,7 +45,7 @@ class Simulation : public klvk::Application
 };
 ```
 
-The [tree](../kiki/code/public/kiki/tree.hpp) owns the panel and its children. `Destroy(window)` retires
+The [tree](../modules/kiki/code/public/kiki/tree.hpp) owns the panel and its children. `Destroy(window)` retires
 the whole subtree. Use `Find(handle)` for optional lookups. A stale handle or a handle from a different tree
 returns null, and `Get(handle)` throws in those cases. Do not capture references to local variables in stored
 callbacks. A widget can outlive the call that created it.
@@ -135,10 +135,10 @@ panels and returns false on malformed data without changing the current layout.
 
 ## Styles
 
-Every klvk application loads [`content/kiki/style.json`](../klvk/content/kiki/style.json) from the
+Every klvk application loads [`content/kiki/style.json`](../modules/klvk/content/kiki/style.json) from the
 executable's content directory during initialisation. That file supplies the complete default style.
 The CPU-only library has no file or JSON dependency. A standalone host can call `SetDefaultStyle` or
-use the fallback values in [the typed keys](../kiki/code/public/kiki/style.hpp).
+use the fallback values in [the typed keys](../modules/kiki/code/public/kiki/style.hpp).
 
 Each property resolves independently. A widget's own setting wins, followed by the nearest ancestor,
 the context override, the loaded defaults and finally the key's fallback. All children inherit from
@@ -221,7 +221,7 @@ An application with a block model can retain handles and call `SetRuns` on chang
 the text from the start of the edit.
 `SetText` replaces the source programmatically without firing `OnChange`.
 
-For a custom presentation, include [`kiki/markdown_document.hpp`](../kiki/code/public/kiki/markdown_document.hpp)
+For a custom presentation, include [`kiki/markdown_document.hpp`](../modules/kiki/code/public/kiki/markdown_document.hpp)
 and call `ParseMarkdown(source)`. The returned blocks own their text, list markers and link targets.
 They contain no widget handles or styling decisions. You can inspect them, transform them or pass
 the document to `BuildMarkdown`. The builder creates a `Column` with a `RichText` or `Separator`
@@ -285,7 +285,7 @@ The viewer tracks the underlying texture identity across moves and replacements.
 
 For a standalone host, provide a `kiki::Font` implementation with `Measure` and attach it with `SetFont`.
 Keep it alive while the context uses it. Forward pointer, wheel, keyboard and Unicode character events before
-`BeginFrame(framebuffer_size, delta_seconds)`. Submit controls and consume the [draw list](../kiki/code/public/kiki/draw.hpp)
+`BeginFrame(framebuffer_size, delta_seconds)`. Submit controls and consume the [draw list](../modules/kiki/code/public/kiki/draw.hpp)
 returned by `EndFrame()` before the next frame. Preserve drawing order and apply each command's clip rectangle.
 Texture identifiers belong to the renderer that registered them.
 

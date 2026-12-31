@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "edt/functional/on_scope_leave.hpp"
-#include "shader/shader_cache_hash.hpp"
-#include "shader/shader_cache_store.hpp"
-#include "shader/slang_shader_compiler.hpp"
+#include "graphics/shader/shader_cache_hash.hpp"
+#include "graphics/shader/shader_cache_store.hpp"
+#include "graphics/shader/slang_shader_compiler.hpp"
 
 void ShaderCacheComponentTests::Run(const std::filesystem::path& root)
 {

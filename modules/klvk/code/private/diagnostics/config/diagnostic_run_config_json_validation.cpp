@@ -2,8 +2,8 @@
 #include <numeric>
 #include <set>
 
-#include "diagnostic_output.hpp"
 #include "diagnostic_run_config_json.hpp"
+#include "diagnostics/capture/diagnostic_output.hpp"
 #include "klvk/error_handling.hpp"
 
 namespace klvk

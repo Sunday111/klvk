@@ -11,10 +11,10 @@
 #include <utility>
 #include <vector>
 
+#include "graphics/shader/shader_interface_json.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/platform/os/os.hpp"
-#include "shader/shader_interface_json.hpp"
 #include "shader_cache_hash.hpp"
 
 namespace klvk

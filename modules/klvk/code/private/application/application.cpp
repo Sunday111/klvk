@@ -11,8 +11,9 @@
 #include "application_frame_clock.hpp"
 #include "diagnostics/diagnostic_runner.hpp"
 #include "diagnostics/diagnostic_window.hpp"
-#include "diagnostics/input_recorder.hpp"
+#include "diagnostics/replay/input_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
+#include "graphics/opengl/context.hpp"
 #include "klvk/diagnostics/perf_recorder.hpp"
 #include "klvk/diagnostics/speedscope_exporter.hpp"
 #include "klvk/error_handling.hpp"
@@ -34,7 +35,6 @@
 #include "klvk/vulkan/swapchain.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
 #include "klvk/window.hpp"
-#include "opengl/context.hpp"
 #include "platform/glfw/glfw_state.hpp"
 
 namespace klvk

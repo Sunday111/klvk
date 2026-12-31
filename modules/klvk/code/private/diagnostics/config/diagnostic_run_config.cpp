@@ -6,8 +6,8 @@
 #include <utility>
 
 #include "clip/command.hpp"
-#include "diagnostics/diagnostic_output.hpp"
-#include "diagnostics/diagnostic_run_config_json.hpp"
+#include "diagnostics/capture/diagnostic_output.hpp"
+#include "diagnostics/config/diagnostic_run_config_json.hpp"
 #include "json/json_reader.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/platform/os/os.hpp"

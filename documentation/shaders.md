@@ -28,7 +28,7 @@ pipeline builders and `DeviceContext::LoadShaderModule` must remain below that r
 Pass stage paths to `klvk::rhi::PipelineDesc`. Use explicit `[[vk::location(n)]]` attributes for vertex data and
 varyings, and `[[vk::binding(n, 0)]] Sampler2D` for textures. Match the binding numbers in the pipeline. The OpenGL
 compiler defines `KLVK_OPENGL` and supplies `klvkVertexID()` and `klvkInstanceID()` so generated vertices can use
-the core OpenGL built-ins without requiring GLSL 4.60. See [Kiki's vertex stage](../klvk/content/shaders/kiki/quad.vert.slang).
+the core OpenGL built-ins without requiring GLSL 4.60. See [Kiki's vertex stage](../modules/klvk/content/shaders/kiki/quad.vert.slang).
 
 `Graphics::SetConstants` uploads the same bytes as Vulkan push constants or an OpenGL uniform buffer at binding 7.
 Use matching field offsets in both layouts. In particular, OpenGL's std140 layout aligns arrays of scalars to

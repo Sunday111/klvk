@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "gl_quads.hpp"
+#include "graphics/rhi/native.hpp"
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/rhi/vulkan.hpp"
@@ -16,7 +17,6 @@
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/graphics_pipeline_builder.hpp"
-#include "rhi/native.hpp"
 
 namespace klvk
 {

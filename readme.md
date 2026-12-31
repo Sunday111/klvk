@@ -24,6 +24,26 @@ reflection, Kiki UI, cameras, text, and focused 2D renderers with native access 
 klvk is distributed as a [YAE](https://github.com/Sunday111/yae) package. Applications declare the package and link
 the `klvk` module; the repository's examples are available to any YAE project that consumes the package.
 
+## Source layout
+
+Each directory under [modules](modules) matches its YAE target.
+
+| Module | Responsibility |
+| --- | --- |
+| [klvk](modules/klvk) | Application host, graphics backends, drawing and diagnostics |
+| [klvk_rhi](modules/klvk_rhi) | Device capabilities, feature policy and rendering settings |
+| [klvk_image](modules/klvk_image) | Image decoding and PNG encoding |
+| [kiki](modules/kiki) | UI widgets, layout, input and draw lists |
+
+The [public headers](modules/klvk/code/public/klvk) follow their include paths.
+In the [implementation](modules/klvk/code/private), `graphics/` owns the portable API, shaders and
+native backends. `rendering/` contains cameras, meshes, textures, text and 2D renderers.
+The Kiki integration lives in `ui/kiki/`. The application loads its [assets](modules/klvk/content)
+from the staged `content/` directory.
+
+[Examples](examples), [tests](tests) and [benchmarks](benchmarks) are separate build targets.
+[Diagnostics](diagnostics) contains the external smoke runner and video presets.
+
 ## Documentation
 
 | Topic | What's in it |
@@ -34,7 +54,7 @@ the `klvk` module; the repository's examples are available to any YAE project th
 | [Image processing](documentation/image-decoding.md) | CPU decoding of PNG, JPEG and diagnostic PPM images, plus PNG encoding. |
 | [Shaders](documentation/shaders.md) | Slang source layout, compilation cache, reflection, and specialization constants. |
 | [Input, events, and timers](documentation/input-events-timers.md) | Typed events, subscription lifetime, input vocabulary, and scheduling. |
-| [Kiki UI](documentation/kiki.md) | Widgets, [default style](klvk/content/kiki/style.json), [live Markdown editor](documentation/kiki.md#markdown), layout and rendering. |
+| [Kiki UI](documentation/kiki.md) | Widgets, [default style](modules/klvk/content/kiki/style.json), [live Markdown editor](documentation/kiki.md#markdown), layout and rendering. |
 | [Text and utilities](documentation/text-and-utilities.md) | Fonts, glyph atlases, cameras, procedural data, and numeric aliases. |
 | [Run commands and diagnostics](documentation/diagnostics.md) | Deterministic runs, input recording and replay, captures, video, checkpoints, and profiling. |
 | [Examples](documentation/examples.md) | What each example demonstrates and how to choose a starting point. |

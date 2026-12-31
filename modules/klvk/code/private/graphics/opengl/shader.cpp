@@ -7,9 +7,9 @@
 #include <vector>
 
 #include "edt/functional/on_scope_leave.hpp"
+#include "graphics/shader/slang_shader_compiler.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
-#include "shader/slang_shader_compiler.hpp"
 
 namespace klvk::gl
 {

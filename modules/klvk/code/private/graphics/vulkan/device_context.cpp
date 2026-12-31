@@ -8,12 +8,12 @@
 #include <stdexcept>
 #include <vector>
 
+#include "graphics/vulkan/glfw_surface.hpp"
 #include "klvk/error_handling.hpp"
 #include "klvk/integral_aliases.hpp"
 #include "klvk/shader/shader_cache_manager.hpp"
 #include "klvk/shader/shader_module.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
-#include "vulkan/glfw_surface.hpp"
 
 namespace klvk
 {
