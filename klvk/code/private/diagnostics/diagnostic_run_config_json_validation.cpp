@@ -2,6 +2,7 @@
 #include <numeric>
 #include <set>
 
+#include "diagnostic_output.hpp"
 #include "diagnostic_run_config_json.hpp"
 #include "klvk/error_handling.hpp"
 
@@ -143,7 +144,24 @@ void RunConfigJson::ResolvePaths(RunConfig& config, const std::filesystem::path&
     std::set<std::filesystem::path> capture_paths;
     for (CaptureConfig& capture : config.captures)
     {
-        resolve(capture.path);
+        if (capture.path.empty())
+        {
+            capture.path = diagnostic_output::kScreenshot.Generate(executable_directory);
+            capture.generated_path = true;
+        }
+        else
+        {
+            resolve(capture.path);
+            ErrorHandling::Ensure(
+                capture.path.has_filename() && capture.path.filename() != "." && capture.path.filename() != "..",
+                "Capture requires a filename");
+            if (!capture.path.has_extension()) capture.path += ".png";
+            const auto extension = capture.path.extension();
+            ErrorHandling::Ensure(
+                extension == ".png" || extension == ".ppm",
+                "Capture '{}' must use .png or .ppm",
+                capture.path.string());
+        }
         ErrorHandling::Ensure(
             capture_paths.insert(capture.path).second,
             "Multiple captures resolve to output path '{}'",

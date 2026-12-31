@@ -440,6 +440,33 @@ void TestCommandLineParsing(const std::filesystem::path& root)
         first.config && first.config->captures.size() == 1 && first.config->captures.front().frame == 1,
         "a screenshot did not default to the first frame");
 
+    const auto screenshot = parse({"--klvk", "run", "session.json", "--capture", "--capture-frame", "2"});
+    const auto& shot = screenshot.config->captures.back();
+    Ensure(
+        shot.generated_path && shot.frame == 2 && shot.path.parent_path() == root &&
+            shot.path.filename().string().starts_with("screenshot_") && shot.path.extension() == ".png" &&
+            !std::filesystem::exists(shot.path),
+        "automatic capture did not choose a free PNG");
+    Ensure(
+        !klvk::RunConfigToJson(*screenshot.config).at("captures").back().contains("path"),
+        "generated filename became an explicit overwrite target");
+    const auto named_shot = parse({"--klvk", "run", "session.json", "--capture=folder/scene"});
+    Ensure(
+        named_shot.config->captures.back().path == root / "folder/scene.png",
+        "extensionless capture did not select PNG");
+    Write(
+        root / "shots.json",
+        R"({"version":2,"size":[8,8],"captures":[{"frame":1,"path":"a"},{"frame":1,"path":"b.ppm"},{"frame":1}],"exit":{"after_last_capture":true}})");
+    const auto shots = parse({"--klvk", "run", "shots.json"});
+    const auto& outputs = shots.config->captures;
+    Ensure(
+        outputs[0].path == root / "a.png" && outputs[1].path == root / "b.ppm" && outputs[2].generated_path &&
+            outputs[2].path.extension() == ".png",
+        "JSON capture format selection failed");
+    reject({"--klvk", "run", "shots.json", "--capture", "a.png"});
+    reject({"--klvk", "run", "session.json", "--capture", "image.jpg"});
+    reject({"--klvk", "run", "session.json", "--capture", "dir/"});
+
     Write(root / "measured.json", R"({
         "version":2,"size":[64,48],"clock":{"mode":"recorded","frame_durations_ns":[5000000]},"exit":{"frame":1}
     })");

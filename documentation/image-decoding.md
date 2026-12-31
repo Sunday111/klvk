@@ -1,6 +1,6 @@
-# Image decoding
+# Image decoding and PNG encoding
 
-Link the `klvk_image` target for CPU-only decoding. The `klvk` target exports it
+Link the `klvk_image` target for CPU-only image processing. The `klvk` target exports it
 to renderer users. The module accepts bytes in memory and needs no Vulkan
 device or window. PNG uses zlib for DEFLATE and CRC-32.
 
@@ -63,6 +63,24 @@ not composite the image. Integer samples scale across the full target range.
 The default limit is 67,108,864 pixels. Zero rejects every image. This limits
 dimensions, not total memory. Decoding can also allocate scanlines, coefficient
 planes, decompressed data and a separate conversion buffer.
+
+## PNG encoding
+
+`EncodePng` returns a complete PNG in memory. Pass an owned `DecodedImage`, or supply `ImageInfo` and a
+read-only byte span for existing pixels. The encoder preserves the channel count, alpha and 8-bit or 16-bit
+precision. Rows must be tightly packed and ordered from top to bottom. Zero dimensions, mismatched buffer
+sizes and compression failures return `std::nullopt`.
+
+```cpp
+#include <klvk/image/image_encoder.hpp>
+
+auto EncodeScreenshot(edt::Vec2<edt::u32> size, std::span<const edt::u8> rgb)
+{
+    return klvk::EncodePng({size, klvk::PixelFormat::RGB8}, rgb);
+}
+```
+
+For automatic screenshots and explicit PPM output, see [framebuffer captures](diagnostics.md#framebuffer-captures).
 
 From a YAE consumer project, run the standalone tests with
 `yae run klvk_image_test`.

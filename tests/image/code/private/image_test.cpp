@@ -7,6 +7,7 @@
 
 #include "fixtures.hpp"
 #include "klvk/image/image_decoder.hpp"
+#include "klvk/image/image_encoder.hpp"
 
 namespace
 {
@@ -72,6 +73,29 @@ void TestPng()
     }
 }
 
+void TestPngEncoding()
+{
+    using enum PixelFormat;
+    for (const auto format : {R8, RG8, RGB8, RGBA8, R16, RG16, RGB16, RGBA16})
+    {
+        DecodedImage image{{{7, 5}, format}, {}};
+        const auto stride = 7 * BytesPerPixel(format);
+        image.pixels.resize(5 * stride);
+        for (size_t i = 0; i < image.pixels.size(); ++i)
+            image.pixels[i] = static_cast<u8>((i % stride) * 29 + (i / stride) / 2);
+        const auto png = EncodePng(image);
+        Check(png && png->front() == 137, "PNG encoding failed");
+        const auto decoded = Decode(*png, format, image.size);
+        Check(decoded.pixels == image.pixels, "PNG round trip changed pixel values");
+        image.pixels.pop_back();
+        Check(!EncodePng(image), "accepted a partial row");
+    }
+    Check(!EncodePng({{0, 1}, RGB8}, {}), "accepted a zero width");
+    Check(!EncodePng({{1, 0}, RGB8}, {}), "accepted a zero height");
+    Check(!EncodePng({{0xffffffffu, 0xffffffffu}, RGBA16}, {}), "accepted oversized dimensions");
+    Check(!EncodePng({{1, 1}, R8}, Buffer{1, 2}), "accepted excess pixel bytes");
+}
+
 void TestJpeg()
 {
     const auto color = Decode(fixtures::kColorJpeg, PixelFormat::RGB8, {7, 5});
@@ -113,6 +137,7 @@ void TestFailures()
 int main()
 {
     auto png = std::async(std::launch::async, TestPng);
+    TestPngEncoding();
     TestJpeg();
     png.get();
     TestPpm();

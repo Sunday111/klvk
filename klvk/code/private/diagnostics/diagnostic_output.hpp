@@ -34,6 +34,7 @@ struct Naming
     }
 };
 
+inline constexpr Naming kScreenshot{"screenshot", ".png"};
 inline constexpr Naming kRecording{"record", ".json"};
 inline constexpr Naming kVideo{"replay", ".mp4"};
 

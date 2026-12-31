@@ -28,7 +28,7 @@ public:
         vk::Format format,
         vk::Extent2D extent,
         vk::ImageLayout final_layout,
-        const std::vector<std::filesystem::path>& paths,
+        const std::vector<CaptureConfig>& outputs,
         std::optional<u64> checkpoint_frame,
         std::optional<u64> video_frame);
 
@@ -47,7 +47,7 @@ private:
         GpuBuffer buffer;
         vk::Format format = vk::Format::eUndefined;
         vk::Extent2D extent{};
-        std::vector<std::filesystem::path> paths;
+        std::vector<CaptureConfig> outputs;
         std::optional<u64> video_frame;
         std::optional<u64> checkpoint_frame;
         u64 submission_sequence = 0;
@@ -57,7 +57,7 @@ private:
     [[nodiscard]] static size_t CheckedPixelCount(vk::Extent2D extent);
     [[nodiscard]] static u64 HashPixels(std::span<const std::byte> pixels) noexcept;
     static void
-    WritePpm(const std::filesystem::path& path, vk::Extent2D extent, std::span<const std::byte> pixels, bool bgra);
+    WriteCapture(const CaptureConfig& capture, vk::Extent2D extent, std::span<const std::byte> pixels, bool bgra);
 
     void ProcessReadback(PendingReadback& readback, DiagnosticVideoRecorder& video);
     void RecordCheckpoint(u64 frame, std::span<const std::byte> pixels);

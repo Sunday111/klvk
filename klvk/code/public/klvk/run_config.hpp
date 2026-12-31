@@ -40,6 +40,7 @@ struct CaptureConfig
     std::optional<u64> time_ns;
     std::filesystem::path path;
     bool include_ui = true;
+    bool generated_path = false;
 };
 
 enum class VideoEncoding : u8
