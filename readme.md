@@ -28,6 +28,7 @@ the `klvk` module; the repository's examples are available to any YAE project th
 | [Getting started](documentation/getting-started.md) | Requirements, adding the package, building, and running examples. |
 | [Application model](documentation/application.md) | Lifecycle, frame recording, windows, content paths, and frame pacing. |
 | [Rendering and resources](documentation/rendering.md) | Pipelines, descriptors, buffers, textures, render targets, depth, and stencil. |
+| [Image processing](documentation/image-decoding.md) | CPU decoding of PNG, JPEG and diagnostic PPM images, plus PNG encoding. |
 | [Shaders](documentation/shaders.md) | Slang source layout, compilation cache, reflection, and specialization constants. |
 | [Input, events, and timers](documentation/input-events-timers.md) | Typed events, subscription lifetime, input vocabulary, and scheduling. |
 | [Text and utilities](documentation/text-and-utilities.md) | Fonts, glyph atlases, cameras, procedural data, ImGui, and numeric aliases. |

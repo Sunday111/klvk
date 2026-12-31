@@ -52,7 +52,7 @@ run a version 2 configuration, or capture a frame without a display:
 ```sh
 yae run klvk_text_example -- --klvk help
 yae run klvk_text_example -- --klvk run /absolute/path/to/run.json
-yae run klvk_text_example -- --klvk run --presentation offscreen --size 640x480 --frames 1 --capture text.ppm
+yae run klvk_text_example -- --klvk run --presentation offscreen --size 640x480 --frames 1 --capture text.png
 ```
 
 Runtime assets are staged according to what the selected target links. Rebuild after changing a shader, font, image,

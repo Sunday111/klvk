@@ -18,7 +18,7 @@ namespace klvk
 struct DiagnosticCaptureBatch
 {
     std::vector<size_t> capture_indices;
-    std::vector<std::filesystem::path> paths;
+    std::vector<CaptureConfig> outputs;
     std::optional<u64> checkpoint_frame;
     bool include_ui = true;
 

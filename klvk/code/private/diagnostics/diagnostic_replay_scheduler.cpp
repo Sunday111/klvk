@@ -150,7 +150,7 @@ DiagnosticCaptureBatch DiagnosticReplayScheduler::GetCaptureBatch(bool include_u
     DiagnosticCaptureBatch batch{};
     batch.capture_indices = queue;
     batch.include_ui = include_ui;
-    batch.paths.reserve(queue.size());
+    batch.outputs.reserve(queue.size());
     for (size_t capture_index : queue)
     {
         ErrorHandling::Ensure(capture_index < captures_.size(), "Invalid queued diagnostic capture index");
@@ -165,7 +165,7 @@ DiagnosticCaptureBatch DiagnosticReplayScheduler::GetCaptureBatch(bool include_u
         }
         else
         {
-            batch.paths.push_back(capture.config.path);
+            batch.outputs.push_back(capture.config);
         }
     }
     return batch;

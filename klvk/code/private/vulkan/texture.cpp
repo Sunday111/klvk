@@ -24,7 +24,7 @@ std::unique_ptr<Texture> Texture::CreateRgba8(DeviceContext& context, edt::Vec2<
 
 std::unique_ptr<Texture> Texture::CreateFromEncoded(DeviceContext& context, std::span<const u8> encoded)
 {
-    const std::optional<DecodedImage> image = DecodeImage(encoded);
+    const std::optional<DecodedImage> image = DecodeImage(encoded, PixelFormat::RGBA8);
     if (!image.has_value()) return nullptr;
     return CreateRgba8(context, image->size, image->pixels);
 }

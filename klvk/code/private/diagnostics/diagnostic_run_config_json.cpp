@@ -196,10 +196,7 @@ CaptureConfig RunConfigJson::ReadCapture(const JsonReader& value)
     result.frame = trigger.frame;
     result.time_ns = trigger.time_ns;
 
-    const JsonReader path = value.Field("path");
-    result.path = path.NonEmptyString();
-    ErrorHandling::Ensure(result.path.extension() == ".ppm", "Field '{}' must use the .ppm extension", path.Path());
-
+    if (const auto path = value.OptionalField("path")) result.path = path->NonEmptyString();
     if (const auto include_ui = value.OptionalField("include_ui")) result.include_ui = include_ui->Bool();
     return result;
 }

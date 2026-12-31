@@ -9,7 +9,7 @@ yae run klvk_minimal_cube_example -- --help
 yae run klvk_minimal_cube_example -- --klvk help
 yae run klvk_minimal_cube_example -- --klvk help run
 yae run klvk_minimal_cube_example -- --klvk run \
-  --presentation offscreen --size 800x600 --fps 60 --frames 30 --capture cube.ppm --capture-frame 30
+  --presentation offscreen --size 800x600 --fps 60 --frames 30 --capture cube.png --capture-frame 30
 yae run klvk_minimal_cube_example -- --klvk run \
   --size 1920x1080 --fps 60 --frames 600 --video cube.mp4 --codec h264 --video-ui off
 yae run klvk_painter2d_example -- --klvk run /tmp/painter-run.json
@@ -36,7 +36,7 @@ Application arguments and opaque `application` data follow the application's own
 | `--frames COUNT`, `--seconds DURATION` | Choose one exit condition in frames or logical seconds. |
 | `--video [FILE]`, `--codec av1\|h264\|mpeg4`, `--device cpu\|gpu` | Write an MP4 with the selected encoder. |
 | `--compression 0..10`, `--video-ui on\|off` | Set compression and whether the video includes the UI. |
-| `--capture FILE`, `--capture-frame FRAME` | Add a PPM capture to any configured captures. The default frame is 1. |
+| `--capture [FILE]`, `--capture-frame FRAME` | Capture frame 1 by default. Omit FILE for a generated PNG name or specify a .png or .ppm file. |
 | `--checkpoint-every COUNT`, `--write-checkpoints FILE` | Schedule periodic framebuffer hashes and optionally save the reference configuration. |
 
 ## Version 2 JSON
@@ -60,8 +60,8 @@ input events, dialog responses, reference hashes, or application settings. For e
     {"time_ns": 500000000, "type": "key", "key": "w", "action": "release"}
   ],
   "captures": [
-    {"frame": 1, "path": "captures/first.ppm", "include_ui": false},
-    {"time_ns": 500000000, "path": "captures/half-second.ppm"}
+    {"frame": 1, "path": "captures/first.png", "include_ui": false},
+    {"time_ns": 500000000, "path": "captures/half-second.png"}
   ],
   "exit": {"after_last_capture": true},
   "application": {"seed": 7}
@@ -218,7 +218,7 @@ clock and a frame exit. It rejects `--size`, `--fps`, `--frames` and `--seconds`
 stay intact.
 
 ```sh
-yae run klvk_falling_sand_example -- --klvk replay session.json --presentation offscreen --capture first.ppm
+yae run klvk_falling_sand_example -- --klvk replay session.json --presentation offscreen --capture first.png
 ```
 
 Visible replay respects `Application::SetTargetFramerate`, including for fixed clocks. An unset target imposes
@@ -226,15 +226,25 @@ no FPS limit. Hidden and offscreen runs render as fast as possible.
 
 ## Framebuffer captures
 
-`captures` is an array of trigger, path, and optional `include_ui` entries. UI is included by default. Captures are
-binary RGB PPM (`P6`). Parent directories are created, completed files atomically replace older files, and shutdown
-waits for GPU completion and outstanding writes.
+Use `--capture` on `run` or `replay` to save a screenshot. JSON configurations can schedule multiple screenshots
+with `captures`. Each entry requires a trigger. Both `path` and `include_ui` are optional. UI is included by default.
+
+| CLI | JSON path | Output |
+| --- | --- | --- |
+| `--capture` | omitted | A unique `screenshot_<hex>.png` beside the executable |
+| `--capture scene` | `"scene"` | `scene.png` |
+| `--capture scene.png` | `"scene.png"` | Lossless RGB PNG |
+| `--capture scene.ppm` | `"scene.ppm"` | Uncompressed binary RGB PPM (P6) |
+
+Both formats use the same 8-bit RGB values and discard framebuffer alpha. Explicit paths are relative to the
+executable unless absolute. klvk creates parent directories and replaces named files atomically. Automatic
+names require hard-link support and retry on collision. The final path is printed after the write succeeds.
 
 ```json
 {
   "captures": [
     {"frame": 1, "path": "captures/scene.ppm", "include_ui": false},
-    {"time_ns": 1000000000, "path": "/tmp/scene-with-ui.ppm"}
+    {"time_ns": 1000000000, "path": "/tmp/scene-with-ui.png"}
   ],
   "exit": {"after_last_capture": true}
 }

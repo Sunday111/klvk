@@ -89,7 +89,10 @@ clip::Command RunCommands(VideoEncodingDevice default_video_device)
                                                                  : "Defaults to CPU encoding.")
             .Option("--compression", "0..10")
             .Option("--video-ui", "on|off")
-            .Option("--capture", "FILE.ppm")
+            .OptionalValue(
+                "--capture",
+                "FILE",
+                "Save a PNG by default. Use .ppm for binary PPM. Omit FILE for screenshot_<hex>.png.")
             .Option("--capture-frame", "N", "Defaults to frame 1.")
             .Option("--checkpoint-every", "N", "Requires a frame-based exit.")
             .Option("--write-checkpoints", "FILE");
@@ -163,7 +166,6 @@ void ApplyOutput(const clip::Result& options, RunArguments& result, const std::f
         CaptureConfig entry;
         entry.frame = frame ? clip::ParseNumber<u64>(*frame, "--capture-frame", 1) : 1;
         entry.path = *capture;
-        ErrorHandling::Ensure(entry.path.extension() == ".ppm", "--capture requires a .ppm path");
         config.captures.push_back(std::move(entry));
     }
     if (auto every = options.Get("--checkpoint-every"))

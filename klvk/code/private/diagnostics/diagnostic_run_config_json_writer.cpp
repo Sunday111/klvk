@@ -107,7 +107,7 @@ nlohmann::json RunConfigJson::Write(const RunConfig& config)
         {
             nlohmann::json value = nlohmann::json::object();
             WriteTrigger(value, capture.frame, capture.time_ns);
-            value["path"] = capture.path.generic_string();
+            if (!capture.generated_path && !capture.path.empty()) value["path"] = capture.path.generic_string();
             value["include_ui"] = capture.include_ui;
             captures.push_back(std::move(value));
         }

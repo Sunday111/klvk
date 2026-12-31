@@ -64,7 +64,7 @@ bool DiagnosticRunner::RecordReadback(
         format,
         extent,
         final_layout,
-        captures.paths,
+        captures.outputs,
         captures.checkpoint_frame,
         video_frame);
     if (recorded) replay_.MarkCaptured(captures);

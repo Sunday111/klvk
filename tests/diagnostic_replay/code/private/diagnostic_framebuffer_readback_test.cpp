@@ -11,6 +11,8 @@
 
 #include "diagnostic_test_support.hpp"
 #include "edt/functional/on_scope_leave.hpp"
+#include "klvk/filesystem/filesystem.hpp"
+#include "klvk/image/image_decoder.hpp"
 
 namespace klvk
 {
@@ -26,7 +28,7 @@ public:
         std::filesystem::create_directories(root);
         auto cleanup = edt::OnScopeLeave([&] { std::filesystem::remove_all(root); });
 
-        TestPpmChannels(root);
+        TestCaptureChannels(root);
         TestCheckpoints();
     }
 
@@ -45,7 +47,7 @@ private:
         return result;
     }
 
-    static void TestPpmChannels(const std::filesystem::path& root)
+    static void TestCaptureChannels(const std::filesystem::path& root)
     {
         const std::vector pixels{
             std::byte{1},
@@ -60,12 +62,51 @@ private:
         const vk::Extent2D extent{2, 1};
 
         const std::filesystem::path rgba = root / "nested" / "rgba.ppm";
-        DiagnosticFramebufferReadback::WritePpm(rgba, extent, pixels, false);
+        DiagnosticFramebufferReadback::WriteCapture(
+            {.frame = 1, .time_ns = std::nullopt, .path = rgba},
+            extent,
+            pixels,
+            false);
         tests::Ensure(Read(rgba) == Ppm({1, 2, 3, 250, 128, 0}), "RGBA PPM channels were reordered");
 
         const std::filesystem::path bgra = root / "bgra.ppm";
-        DiagnosticFramebufferReadback::WritePpm(bgra, extent, pixels, true);
+        DiagnosticFramebufferReadback::WriteCapture(
+            {.frame = 1, .time_ns = std::nullopt, .path = bgra},
+            extent,
+            pixels,
+            true);
         tests::Ensure(Read(bgra) == Ppm({3, 2, 1, 0, 128, 250}), "BGRA PPM channels were not converted");
+        CaptureConfig capture{.frame = 1, .time_ns = std::nullopt, .path = root / "shot.png"};
+        for (bool blue_first : {false, true})
+        {
+            DiagnosticFramebufferReadback::WriteCapture(capture, extent, pixels, blue_first);
+            std::vector<u8> bytes;
+            Filesystem::ReadFile(capture.path, bytes);
+            const auto image = DecodeImage(bytes);
+            const auto expected =
+                blue_first ? std::vector<u8>{3, 2, 1, 0, 128, 250} : std::vector<u8>{1, 2, 3, 250, 128, 0};
+            tests::Ensure(
+                image && bytes.front() == 137 && image->format == PixelFormat::RGB8 && image->pixels == expected,
+                "wrong PNG channels");
+        }
+
+        capture.generated_path = true;
+        const auto original = Filesystem::ReadTextFile(capture.path);
+        DiagnosticFramebufferReadback::WriteCapture(capture, extent, pixels, false);
+        tests::Ensure(Filesystem::ReadTextFile(capture.path) == original, "automatic capture overwrote a file");
+        size_t saved = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(root))
+        {
+            if (!entry.path().filename().string().starts_with("screenshot_")) continue;
+            std::vector<u8> bytes;
+            Filesystem::ReadFile(entry.path(), bytes);
+            const auto image = DecodeImage(bytes);
+            tests::Ensure(
+                entry.path().extension() == ".png" && image && image->pixels == std::vector<u8>{1, 2, 3, 250, 128, 0},
+                "invalid automatic screenshot");
+            ++saved;
+        }
+        tests::Ensure(saved == 1, "expected one screenshot after a filename collision");
     }
 
     static void TestCheckpoints()

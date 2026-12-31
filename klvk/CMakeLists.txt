@@ -38,7 +38,6 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/speedscope_exporter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/events/event_manager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/filesystem/filesystem.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/image/image_decoder_stb.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/json/json_reader.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/mesh/procedural_mesh_generator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/platform/file_dialog_desktop_helper.cpp
@@ -106,7 +105,6 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/events/window_events.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/filesystem/filesystem.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/float_aliases.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/image/image_decoder.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/input.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/integral_aliases.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/macro/ensure_enum_size.hpp
@@ -158,6 +156,7 @@ add_library(klvk STATIC ${module_source_files})
 set_generic_compiler_options(klvk PRIVATE)
 target_link_libraries(klvk PUBLIC ass
                                   clip
+                                  klvk_image
                                   edt
                                   fmt
                                   refl
@@ -171,8 +170,7 @@ target_link_libraries(klvk PUBLIC ass
 target_link_libraries(klvk PRIVATE glfw
                                    spdlog::spdlog
                                    slang::slang
-                                   freetype
-                                   stb)
+                                   freetype)
 target_include_directories(klvk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(klvk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 include(${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg.cmake)

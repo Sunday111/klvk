@@ -39,6 +39,13 @@ namespace
 using klvk::tests::Ensure;
 using klvk::tests::EnsureThrows;
 
+std::vector<std::filesystem::path> Paths(const klvk::DiagnosticCaptureBatch& batch)
+{
+    std::vector<std::filesystem::path> paths;
+    for (const auto& output : batch.outputs) paths.push_back(output.path);
+    return paths;
+}
+
 class QuitObserver
 {
 public:
@@ -87,13 +94,13 @@ void TestFramePhasesAndCompletion()
     Ensure(replay.HasCaptureDue(false), "before-UI capture did not become due");
     Ensure(!replay.HasCaptureDue(true), "after-UI capture became due too early");
     const klvk::DiagnosticCaptureBatch before_ui = replay.GetCaptureBatch(false);
-    Ensure(before_ui.paths == std::vector<std::filesystem::path>{"before_ui.ppm"}, "wrong before-UI batch");
+    Ensure(Paths(before_ui) == std::vector<std::filesystem::path>{"before_ui.ppm"}, "wrong before-UI batch");
     EnsureThrows([&] { replay.EnsureComplete(); }, "an incomplete replay was accepted");
     replay.MarkCaptured(before_ui);
 
     replay.Advance(2, klvk::TimerDuration::zero());
     const klvk::DiagnosticCaptureBatch after_ui = replay.GetCaptureBatch(true);
-    Ensure(after_ui.paths == std::vector<std::filesystem::path>{"after_ui.ppm"}, "wrong after-UI batch");
+    Ensure(Paths(after_ui) == std::vector<std::filesystem::path>{"after_ui.ppm"}, "wrong after-UI batch");
     replay.MarkCaptured(after_ui);
 
     Ensure(replay.AnswersDialogs(), "recorded dialog answers were not exposed");
@@ -140,7 +147,7 @@ void TestTimeCatchUpAndAfterLastCapture()
     Ensure(quit.GetCount() == 1, "after-last-capture did not request shutdown after all triggers");
     const klvk::DiagnosticCaptureBatch batch = replay.GetCaptureBatch(false);
     Ensure(
-        batch.paths == std::vector<std::filesystem::path>{"first.ppm", "second.ppm"},
+        Paths(batch) == std::vector<std::filesystem::path>{"first.ppm", "second.ppm"},
         "time catch-up changed capture ordering");
     replay.MarkCaptured(batch);
 
@@ -162,13 +169,13 @@ void TestCheckpointCapturePlan()
     replay.Advance(2, klvk::TimerDuration::zero());
     const klvk::DiagnosticCaptureBatch frame_two = replay.GetCaptureBatch(false);
     Ensure(frame_two.capture_indices.size() == 2, "coincident capture and checkpoint were not coalesced");
-    Ensure(frame_two.paths == std::vector<std::filesystem::path>{"frame.ppm"}, "checkpoint gained an output path");
+    Ensure(Paths(frame_two) == std::vector<std::filesystem::path>{"frame.ppm"}, "checkpoint gained an output path");
     Ensure(frame_two.checkpoint_frame == 2, "wrong first checkpoint frame");
     replay.MarkCaptured(frame_two);
 
     replay.Advance(4, klvk::TimerDuration::zero());
     const klvk::DiagnosticCaptureBatch frame_four = replay.GetCaptureBatch(false);
-    Ensure(frame_four.paths.empty() && frame_four.checkpoint_frame == 4, "wrong second checkpoint batch");
+    Ensure(Paths(frame_four).empty() && frame_four.checkpoint_frame == 4, "wrong second checkpoint batch");
     replay.MarkCaptured(frame_four);
     replay.EnsureComplete();
 }
@@ -190,7 +197,7 @@ void TestCaptureBatchStateTransitions()
 
     const klvk::DiagnosticCaptureBatch current = replay.GetCaptureBatch(false);
     Ensure(
-        current.paths == std::vector<std::filesystem::path>{"first.ppm", "second.ppm"},
+        Paths(current) == std::vector<std::filesystem::path>{"first.ppm", "second.ppm"},
         "the current capture batch lost queued work");
     replay.MarkCaptured(current);
     Ensure(!replay.HasCaptureDue(false), "a recorded capture remained queued");
