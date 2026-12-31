@@ -1,17 +1,22 @@
 #include "slang_shader_compiler.hpp"
 
 #include <slang-com-ptr.h>
-#include <slang-tag-version.h>
 #include <slang.h>
 
 #include <array>
-#include <cstring>
 #include <utility>
+
+#include "klvk/error_handling.hpp"
+
+#if KLVK_ENABLE_VULKAN
+#include <slang-tag-version.h>
+
+#include <cstring>
 #include <vector>
 
 #include "graphics/shader/shader_reflection_json.hpp"
-#include "klvk/error_handling.hpp"
 #include "shader_cache_hash.hpp"
+#endif
 
 namespace klvk
 {
@@ -59,6 +64,7 @@ void SlangShaderCompiler::EnsureSelfContained(slang::IModule& module, const std:
         external_dependencies);
 }
 
+#if KLVK_ENABLE_VULKAN
 u64 SlangShaderCompiler::MakeKey(std::string_view source) noexcept
 {
     u64 hash = ShaderCacheHash::String(source);
@@ -83,7 +89,7 @@ std::shared_ptr<const CompiledShader> SlangShaderCompiler::Compile(
 {
     std::scoped_lock lock(mutex_);
     ShaderInterface reflection;
-    const auto spirv = Emit(source, source_path, kTargetFormat, kTargetProfile.data(), &reflection);
+    const auto spirv = Emit(source, source_path, {kTargetFormat, kTargetProfile.data(), &reflection});
     const size_t byte_size = spirv->getBufferSize();
     ErrorHandling::Ensure(
         byte_size != 0 && byte_size % sizeof(u32) == 0,
@@ -102,7 +108,9 @@ std::shared_ptr<const CompiledShader> SlangShaderCompiler::Compile(
         .interface = std::make_shared<const ShaderInterface>(std::move(reflection)),
     });
 }
+#endif
 
+#if KLVK_ENABLE_OPENGL
 std::string SlangShaderCompiler::CompileGlsl(const std::string& source, const std::filesystem::path& source_path)
 {
     // Slang normally emits Vulkan vertex/instance builtins or requires GLSL 4.60.
@@ -118,25 +126,22 @@ uint klvkInstanceID();
     const auto found = glsl_cache_.find(source_path);
     if (found != glsl_cache_.end() && found->second.source == source) return found->second.glsl;
 
-    const auto code = Emit(std::string(preamble) + source, source_path, SLANG_GLSL, "glsl_450", nullptr);
+    const auto code = Emit(std::string(preamble) + source, source_path, {SLANG_GLSL, "glsl_450"});
     auto glsl = GetBlobText(code);
     ErrorHandling::Ensure(!glsl.empty(), "Slang produced empty GLSL for '{}'", source_path.string());
     glsl_cache_.insert_or_assign(source_path, GlslEntry{source, glsl});
     return glsl;
 }
+#endif
 
-Slang::ComPtr<slang::IBlob> SlangShaderCompiler::Emit(
-    const std::string& source,
-    const std::filesystem::path& source_path,
-    SlangCompileTarget format,
-    const char* profile,
-    ShaderInterface* reflection)
+Slang::ComPtr<slang::IBlob>
+SlangShaderCompiler::Emit(const std::string& source, const std::filesystem::path& source_path, Target output)
 {
     slang::IGlobalSession& global = GetGlobalSession();
 
     slang::TargetDesc target{};
-    target.format = format;
-    target.profile = global.findProfile(profile);
+    target.format = output.format;
+    target.profile = global.findProfile(output.profile);
     target.flags = kTargetFlags;
     target.floatingPointMode = kFloatingPointMode;
     target.lineDirectiveMode = kLineDirectiveMode;
@@ -207,7 +212,8 @@ Slang::ComPtr<slang::IBlob> SlangShaderCompiler::Emit(
         source_path.string(),
         GetBlobText(diagnostics));
 
-    if (reflection != nullptr)
+#if KLVK_ENABLE_VULKAN
+    if (output.reflection != nullptr)
     {
         diagnostics.setNull();
         slang::ProgramLayout* layout = linked->getLayout(0, diagnostics.writeRef());
@@ -216,8 +222,9 @@ Slang::ComPtr<slang::IBlob> SlangShaderCompiler::Emit(
             "Failed to reflect Slang shader '{}':\n{}",
             source_path.string(),
             GetBlobText(diagnostics));
-        *reflection = ShaderReflectionJson::Read(*layout);
+        *output.reflection = ShaderReflectionJson::Read(*layout);
     }
+#endif
     return code;
 }
 

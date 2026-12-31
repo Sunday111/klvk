@@ -1,4 +1,5 @@
 {
+    "BuildOption": "KLVK_ENABLE_VULKAN",
     "ModuleType": "GitClone",
     "GitUrl": "https://github.com/KhronosGroup/Vulkan-Headers",
     "GitTag": "v1.4.360",

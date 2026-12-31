@@ -37,6 +37,8 @@ public:
 
     // Packed RGBA8, first row at the top. Captures are consumed before returning.
     void RecordRgba(bool include_ui, edt::Vec2<u32> extent, std::vector<std::byte> pixels);
+#if KLVK_ENABLE_VULKAN
+    void ProcessCompletedFrame(size_t frame_in_flight);
     bool RecordReadback(
         DeviceContext& context,
         vk::CommandBuffer command_buffer,
@@ -46,11 +48,11 @@ public:
         vk::Format format,
         vk::Extent2D extent,
         vk::ImageLayout final_layout);
+#endif
 
     [[nodiscard]] const std::vector<Checkpoint>& GetCheckpoints() const noexcept;
     [[nodiscard]] std::optional<Checkpoint> GetFirstDivergence() const noexcept;
 
-    void ProcessCompletedFrame(size_t frame_in_flight);
     void ProcessAllCompleted();
     void EnsureComplete() const;
 

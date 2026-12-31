@@ -1,5 +1,6 @@
 #pragma once
 
+#if KLVK_ENABLE_VULKAN
 #include <string>
 #include <string_view>
 
@@ -24,3 +25,4 @@ public:
 };
 
 }  // namespace klvk
+#endif

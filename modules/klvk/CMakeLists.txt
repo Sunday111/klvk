@@ -133,6 +133,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/reflection/register_types.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/curve_renderer_2d.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rendering/instanced_sprite_renderer_2d.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/backends.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/compute.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/graphics.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/rhi/swapchain_present_mode.hpp
@@ -174,6 +175,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/klvk/window.hpp)
 add_library(klvk STATIC ${module_source_files})
 set_generic_compiler_options(klvk PRIVATE)
+option(KLVK_ENABLE_VULKAN "" ON)
 target_link_libraries(klvk PUBLIC ass
                                   clip
                                   klvk_image
@@ -184,16 +186,19 @@ target_link_libraries(klvk PUBLIC ass
                                   cpptrace::cpptrace
                                   magic_enum
                                   unordered_dense
-                                  nlohmann_json
-                                  VulkanHpp
-                                  VulkanMemoryAllocator
-                                  kiki)
+                                  nlohmann_json)
+if(KLVK_ENABLE_VULKAN)
+    target_link_libraries(klvk PUBLIC VulkanHpp
+                                      VulkanMemoryAllocator)
+endif()
+target_link_libraries(klvk PUBLIC kiki)
 target_link_libraries(klvk PRIVATE glfw
                                    spdlog::spdlog
                                    slang::slang
                                    freetype)
 target_include_directories(klvk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(klvk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
+include(${CMAKE_CURRENT_SOURCE_DIR}/backends.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg.cmake)
 add_custom_target(klvk_copy_files ALL
     COMMAND ${Python3_EXECUTABLE} "${YAE_SUPPORT_ROOT}/scripts/stage_directories.py"

@@ -1,5 +1,6 @@
 #pragma once
 
+#if KLVK_ENABLE_VULKAN
 #include <chrono>
 #include <condition_variable>
 #include <exception>
@@ -82,3 +83,4 @@ private:
 };
 
 }  // namespace klvk
+#endif

@@ -48,6 +48,7 @@ void ShaderCacheComponentTests::TestCompiler(const std::filesystem::path& root)
         Ensure(*repeated->spirv == *compiled->spirv, "reusing a compiler changed SPIR-V");
         Ensure(*repeated->interface == *compiled->interface, "reusing a compiler changed reflection");
 
+#if KLVK_ENABLE_OPENGL
         const auto vertex = root / "component.vert.slang";
         const std::string portable = R"slang(
 [shader("vertex")]
@@ -65,6 +66,7 @@ float4 main(uint id : SV_VertexID) : SV_Position { return float4(id, 0, 0, 1); }
         const auto updated =
             compiler.CompileGlsl("[shader(\"vertex\")] float4 main() : SV_Position { return float4(1); }", vertex);
         Ensure(!updated.contains("gl_VertexID"), "GLSL cache ignored changed source");
+#endif
     }
     {
         klvk::SlangShaderCompiler compiler;

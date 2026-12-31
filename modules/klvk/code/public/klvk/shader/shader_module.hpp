@@ -1,5 +1,6 @@
 #pragma once
 
+#if KLVK_ENABLE_VULKAN
 #include <memory>
 #include <utility>
 
@@ -34,3 +35,4 @@ private:
 };
 
 }  // namespace klvk
+#endif

@@ -2,7 +2,9 @@
 
 #include "kiki/draw.hpp"
 #include "klvk/integral_aliases.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/vulkan.hpp"
+#endif
 
 namespace klvk::kiki_detail
 {
@@ -30,15 +32,26 @@ static_assert(sizeof(Quad) == 48);
 
 struct Binding
 {
+#if KLVK_ENABLE_VULKAN
     vk::DescriptorSet set{};
+#endif
+#if KLVK_ENABLE_OPENGL
     u32 texture{};
     u32 sampler{};
+#endif
     bool operator==(const Binding&) const = default;
+};
+
+struct ScissorRect
+{
+    i32 x, y;
+    u32 width, height;
+    bool operator==(const ScissorRect&) const = default;
 };
 
 struct Batch
 {
-    vk::Rect2D scissor;
+    ScissorRect scissor;
     Binding descriptor;
     u32 first;
     u32 count;

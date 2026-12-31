@@ -60,6 +60,12 @@ void DiagnosticRunner::RecordRgba(bool include_ui, edt::Vec2<u32> extent, std::v
     replay_.MarkCaptured(captures);
 }
 
+#if KLVK_ENABLE_VULKAN
+void DiagnosticRunner::ProcessCompletedFrame(size_t frame_in_flight)
+{
+    readback_.ProcessCompletedFrame(frame_in_flight, video_);
+}
+
 bool DiagnosticRunner::RecordReadback(
     DeviceContext& context,
     vk::CommandBuffer command_buffer,
@@ -86,6 +92,7 @@ bool DiagnosticRunner::RecordReadback(
     if (recorded) replay_.MarkCaptured(captures);
     return recorded;
 }
+#endif
 
 const std::vector<Checkpoint>& DiagnosticRunner::GetCheckpoints() const noexcept
 {
@@ -97,14 +104,11 @@ std::optional<Checkpoint> DiagnosticRunner::GetFirstDivergence() const noexcept
     return readback_.GetFirstDivergence();
 }
 
-void DiagnosticRunner::ProcessCompletedFrame(size_t frame_in_flight)
-{
-    readback_.ProcessCompletedFrame(frame_in_flight, video_);
-}
-
 void DiagnosticRunner::ProcessAllCompleted()
 {
+#if KLVK_ENABLE_VULKAN
     readback_.ProcessAllCompleted(video_);
+#endif
     video_.Finish();
 }
 

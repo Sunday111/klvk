@@ -60,7 +60,7 @@ private:
             std::byte{0},
             std::byte{255},
         };
-        const vk::Extent2D extent{2, 1};
+        const edt::Vec2<u32> extent{2, 1};
 
         const std::filesystem::path rgba = root / "nested" / "rgba.ppm";
         DiagnosticFramebufferReadback readback(0, std::nullopt);

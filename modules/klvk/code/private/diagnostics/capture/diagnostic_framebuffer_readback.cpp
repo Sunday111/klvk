@@ -16,32 +16,27 @@
 #include "klvk/error_handling.hpp"
 #include "klvk/filesystem/filesystem.hpp"
 #include "klvk/image/image_encoder.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
+#endif
 
 namespace klvk
 {
 
 DiagnosticFramebufferReadback::DiagnosticFramebufferReadback(
-    size_t frames_in_flight,
+    [[maybe_unused]] size_t frames_in_flight,
     const std::optional<CheckpointConfig>& checkpoints)
+#if KLVK_ENABLE_VULKAN
     : pending_(frames_in_flight)
+#endif
 {
     if (checkpoints.has_value()) expected_checkpoints_ = checkpoints->expected;
 }
 
-bool DiagnosticFramebufferReadback::IsCaptureFormat(vk::Format format) noexcept
+size_t DiagnosticFramebufferReadback::CheckedPixelCount(edt::Vec2<u32> extent)
 {
-    return format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb ||
-           format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eR8G8B8A8Srgb;
-}
-
-size_t DiagnosticFramebufferReadback::CheckedPixelCount(vk::Extent2D extent)
-{
-    const u64 pixel_count = static_cast<u64>(extent.width) * extent.height;
-    ErrorHandling::Ensure(
-        pixel_count <= std::numeric_limits<vk::DeviceSize>::max() / 4,
-        "Diagnostic framebuffer is too large for a Vulkan readback buffer");
+    const u64 pixel_count = static_cast<u64>(extent.x()) * extent.y();
     ErrorHandling::Ensure(
         pixel_count <= std::numeric_limits<size_t>::max() / 4,
         "Diagnostic framebuffer is too large for this process address space");
@@ -62,6 +57,72 @@ u64 DiagnosticFramebufferReadback::HashPixels(std::span<const std::byte> pixels)
         hash *= kPrime;
     }
     return hash;
+}
+
+void DiagnosticFramebufferReadback::WriteCapture(
+    const CaptureConfig& capture,
+    edt::Vec2<u32> extent,
+    std::span<const std::byte> pixels,
+    bool bgra)
+{
+    const size_t pixel_count = CheckedPixelCount(extent);
+    ErrorHandling::Ensure(pixels.size() == pixel_count * 4, "Unexpected screenshot buffer size");
+    auto path = capture.path;
+    const bool ppm = path.extension() == ".ppm";
+    ErrorHandling::Ensure(ppm || path.extension() == ".png", "Unsupported screenshot path '{}'", path.string());
+    const auto header = ppm ? fmt::format("P6\n{} {}\n255\n", extent.x(), extent.y()) : std::string{};
+    std::vector<u8> bytes(header.size() + pixel_count * 3);
+    std::ranges::copy(header, bytes.begin());
+    for (size_t pixel = 0; pixel != pixel_count; ++pixel)
+    {
+        auto* rgb = bytes.data() + header.size() + pixel * 3;
+        rgb[0] = std::to_integer<u8>(pixels[pixel * 4 + (bgra ? 2 : 0)]);
+        rgb[1] = std::to_integer<u8>(pixels[pixel * 4 + 1]);
+        rgb[2] = std::to_integer<u8>(pixels[pixel * 4 + (bgra ? 0 : 2)]);
+    }
+    if (!ppm)
+    {
+        auto encoded = EncodePng({extent, PixelFormat::RGB8}, bytes);
+        ErrorHandling::Ensure(encoded.has_value(), "Failed to encode screenshot '{}'", path.string());
+        bytes = std::move(*encoded);
+    }
+
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
+    const auto temporary = diagnostic_output::TemporaryPath(path);
+    auto cleanup = edt::OnScopeLeave(
+        [&]
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+        });
+    Filesystem::WriteFile(temporary, bytes);
+    if (capture.generated_path)
+        diagnostic_output::kScreenshot.Install(temporary, path);
+    else
+        Filesystem::InstallFileAtomically(temporary, path);
+    fmt::println("klvk: captured {}x{} framebuffer to {}", extent.x(), extent.y(), path.string());
+}
+
+void DiagnosticFramebufferReadback::ProcessPixels(
+    edt::Vec2<u32> extent,
+    std::vector<std::byte> pixels,
+    bool bgra,
+    std::span<const CaptureConfig> outputs,
+    std::optional<u64> checkpoint_frame,
+    std::optional<u64> video_frame,
+    DiagnosticVideoRecorder& video)
+{
+    ErrorHandling::Ensure(pixels.size() == CheckedPixelCount(extent) * 4, "Unexpected readback buffer size");
+    if (checkpoint_frame) RecordCheckpoint(*checkpoint_frame, pixels);
+    for (const auto& capture : outputs) WriteCapture(capture, extent, pixels, bgra);
+    if (video_frame) video.WriteFrame(std::move(pixels), bgra, *video_frame);
+}
+
+#if KLVK_ENABLE_VULKAN
+bool DiagnosticFramebufferReadback::IsCaptureFormat(vk::Format format) noexcept
+{
+    return format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb ||
+           format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eR8G8B8A8Srgb;
 }
 
 bool DiagnosticFramebufferReadback::Record(
@@ -85,7 +146,8 @@ bool DiagnosticFramebufferReadback::Record(
         IsCaptureFormat(format),
         "Diagnostic readback does not support Vulkan format {}",
         static_cast<int>(format));
-    const size_t pixel_count = CheckedPixelCount(extent);
+    const size_t pixel_count = CheckedPixelCount({extent.width, extent.height});
+    static_assert(sizeof(vk::DeviceSize) >= sizeof(size_t));
     const vk::DeviceSize byte_size = static_cast<vk::DeviceSize>(pixel_count) * 4;
 
     vk::PipelineStageFlags2 final_stage_mask{};
@@ -113,7 +175,7 @@ bool DiagnosticFramebufferReadback::Record(
     PendingReadback pending{
         .buffer = GpuBuffer(context, vk::BufferUsageFlagBits::eTransferDst, byte_size, GpuBufferHostAccess::Random),
         .format = format,
-        .extent = extent,
+        .extent = {extent.width, extent.height},
         .outputs = outputs,
         .video_frame = video_frame,
         .checkpoint_frame = checkpoint_frame,
@@ -153,50 +215,6 @@ bool DiagnosticFramebufferReadback::Record(
     return true;
 }
 
-void DiagnosticFramebufferReadback::WriteCapture(
-    const CaptureConfig& capture,
-    vk::Extent2D extent,
-    std::span<const std::byte> pixels,
-    bool bgra)
-{
-    const size_t pixel_count = CheckedPixelCount(extent);
-    ErrorHandling::Ensure(pixels.size() == pixel_count * 4, "Unexpected screenshot buffer size");
-    auto path = capture.path;
-    const bool ppm = path.extension() == ".ppm";
-    ErrorHandling::Ensure(ppm || path.extension() == ".png", "Unsupported screenshot path '{}'", path.string());
-    const auto header = ppm ? fmt::format("P6\n{} {}\n255\n", extent.width, extent.height) : std::string{};
-    std::vector<u8> bytes(header.size() + pixel_count * 3);
-    std::ranges::copy(header, bytes.begin());
-    for (size_t pixel = 0; pixel != pixel_count; ++pixel)
-    {
-        auto* rgb = bytes.data() + header.size() + pixel * 3;
-        rgb[0] = std::to_integer<u8>(pixels[pixel * 4 + (bgra ? 2 : 0)]);
-        rgb[1] = std::to_integer<u8>(pixels[pixel * 4 + 1]);
-        rgb[2] = std::to_integer<u8>(pixels[pixel * 4 + (bgra ? 0 : 2)]);
-    }
-    if (!ppm)
-    {
-        auto encoded = EncodePng({{extent.width, extent.height}, PixelFormat::RGB8}, bytes);
-        ErrorHandling::Ensure(encoded.has_value(), "Failed to encode screenshot '{}'", path.string());
-        bytes = std::move(*encoded);
-    }
-
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    const auto temporary = diagnostic_output::TemporaryPath(path);
-    auto cleanup = edt::OnScopeLeave(
-        [&]
-        {
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
-        });
-    Filesystem::WriteFile(temporary, bytes);
-    if (capture.generated_path)
-        diagnostic_output::kScreenshot.Install(temporary, path);
-    else
-        Filesystem::InstallFileAtomically(temporary, path);
-    fmt::println("klvk: captured {}x{} framebuffer to {}", extent.width, extent.height, path.string());
-}
-
 void DiagnosticFramebufferReadback::ProcessReadback(PendingReadback& readback, DiagnosticVideoRecorder& video)
 {
     const bool bgra = readback.format == vk::Format::eB8G8R8A8Unorm || readback.format == vk::Format::eB8G8R8A8Srgb;
@@ -205,29 +223,13 @@ void DiagnosticFramebufferReadback::ProcessReadback(PendingReadback& readback, D
     std::vector<std::byte> pixels(pixel_count * 4);
     readback.buffer.Read(pixels);
     ProcessPixels(
-        {readback.extent.width, readback.extent.height},
+        readback.extent,
         std::move(pixels),
         bgra,
         readback.outputs,
         readback.checkpoint_frame,
         readback.video_frame,
         video);
-}
-
-void DiagnosticFramebufferReadback::ProcessPixels(
-    edt::Vec2<u32> size,
-    std::vector<std::byte> pixels,
-    bool bgra,
-    std::span<const CaptureConfig> outputs,
-    std::optional<u64> checkpoint_frame,
-    std::optional<u64> video_frame,
-    DiagnosticVideoRecorder& video)
-{
-    const vk::Extent2D extent{size.x(), size.y()};
-    ErrorHandling::Ensure(pixels.size() == CheckedPixelCount(extent) * 4, "Unexpected readback buffer size");
-    if (checkpoint_frame) RecordCheckpoint(*checkpoint_frame, pixels);
-    for (const auto& capture : outputs) WriteCapture(capture, extent, pixels, bgra);
-    if (video_frame) video.WriteFrame(std::move(pixels), bgra, *video_frame);
 }
 
 void DiagnosticFramebufferReadback::ProcessCompletedFrame(size_t frame_in_flight, DiagnosticVideoRecorder& video)
@@ -248,6 +250,7 @@ void DiagnosticFramebufferReadback::ProcessAllCompleted(DiagnosticVideoRecorder&
     std::ranges::sort(remaining, {}, &PendingReadback::submission_sequence);
     for (PendingReadback& readback : remaining) ProcessReadback(readback, video);
 }
+#endif
 
 void DiagnosticFramebufferReadback::RecordCheckpoint(u64 frame, std::span<const std::byte> pixels)
 {

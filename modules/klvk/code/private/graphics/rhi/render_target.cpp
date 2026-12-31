@@ -2,7 +2,9 @@
 #include <stdexcept>
 
 #include "graphics_state.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
+#endif
 #include "klvk/window.hpp"
 
 namespace klvk::rhi
@@ -21,6 +23,7 @@ Texture Graphics::CreateTarget(edt::Vec2<u32> size, Target target)
     t.owner = &app;
     t.size = size;
     t.format = target;
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         gl::CreateTextures(GL_TEXTURE_2D, 1, &t.name);
@@ -37,28 +40,30 @@ Texture Graphics::CreateTarget(edt::Vec2<u32> size, Target target)
         gl::NamedFramebufferTexture(t.fbo, GL_COLOR_ATTACHMENT0, t.name, 0);
         if (gl::CheckNamedFramebufferStatus(t.fbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             throw std::runtime_error("Incomplete OpenGL render target");
+        return result;
     }
-    else
-    {
-        auto& device = app.Vulkan().GetDeviceContext();
-        t.target = std::make_unique<OffscreenRenderTarget>(
-            device,
-            size,
-            1,
-            vk::ImageUsageFlagBits::eSampled,
-            TargetFormat(target),
-            OffscreenRenderTarget::Attachments::ColorOnly);
-        t.sampler = device.GetDevice().createSamplerUnique(
-            vk::SamplerCreateInfo{}
-                .setMinFilter(vk::Filter::eLinear)
-                .setMagFilter(vk::Filter::eLinear)
-                .setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
-                .setAddressModeV(vk::SamplerAddressMode::eClampToEdge));
-        t.Bind(device);
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    auto& device = app.Vulkan().GetDeviceContext();
+    t.target = std::make_unique<OffscreenRenderTarget>(
+        device,
+        size,
+        1,
+        vk::ImageUsageFlagBits::eSampled,
+        TargetFormat(target),
+        OffscreenRenderTarget::Attachments::ColorOnly);
+    t.sampler = device.GetDevice().createSamplerUnique(
+        vk::SamplerCreateInfo{}
+            .setMinFilter(vk::Filter::eLinear)
+            .setMagFilter(vk::Filter::eLinear)
+            .setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
+            .setAddressModeV(vk::SamplerAddressMode::eClampToEdge));
+    t.Bind(device);
+#endif
     return result;
 }
 
+#if KLVK_ENABLE_VULKAN
 namespace
 {
 void TransitionTarget(vk::CommandBuffer cmd, vk::Image image, bool writing, bool initialized)
@@ -88,16 +93,17 @@ void TransitionTarget(vk::CommandBuffer cmd, vk::Image image, bool writing, bool
     cmd.pipelineBarrier2(vk::DependencyInfo{}.setImageMemoryBarriers(barrier));
 }
 }  // namespace
+#endif
 void Graphics::BeginTarget(const Texture& texture, std::array<float, 4> clear, bool preserve)
 {
     auto& app = state_->app;
-    if (state_->target || !texture.state_ || texture.state_->owner != &app ||
-        (!texture.state_->target && !texture.state_->fbo))
+    if (state_->target || !texture.state_ || texture.state_->owner != &app || texture.state_->format == Target::Display)
         throw std::logic_error("Invalid or nested render target");
     state_->pipeline.reset();
     state_->target = texture.state_;
     auto& t = *state_->target;
     const auto load = preserve && t.initialized;
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         gl::GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &state_->previous_fbo);
@@ -112,7 +118,9 @@ void Graphics::BeginTarget(const Texture& texture, std::array<float, 4> clear, b
             gl::Clear(GL_COLOR_BUFFER_BIT);
         }
     }
-    else
+#endif
+#if KLVK_ENABLE_VULKAN
+    if (!app.IsOpenGL())
     {
         state_->app.RetainForFrame(state_->target);
         auto cmd = app.Vulkan().GetCurrentCommandBuffer();
@@ -129,6 +137,7 @@ void Graphics::BeginTarget(const Texture& texture, std::array<float, 4> clear, b
                 .setRenderArea({{0, 0}, t.target->GetExtent()})
                 .setColorAttachments(attachment));
     }
+#endif
     SetViewport({}, t.size.Cast<float>());
 }
 
@@ -137,6 +146,7 @@ void Graphics::EndTarget()
     if (!state_->target) throw std::logic_error("EndTarget without BeginTarget");
     auto& t = *state_->target;
     auto& app = state_->app;
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(state_->previous_fbo));
@@ -145,12 +155,15 @@ void Graphics::EndTarget()
         const auto size = app.GetWindow().GetFramebufferSize();
         gl::Viewport(0, 0, static_cast<GLsizei>(size.x()), static_cast<GLsizei>(size.y()));
     }
-    else
+#endif
+#if KLVK_ENABLE_VULKAN
+    if (!app.IsOpenGL())
     {
         auto cmd = app.Vulkan().GetCurrentCommandBuffer();
         cmd.endRendering();
         TransitionTarget(cmd, t.target->GetImage(0), false, true);
     }
+#endif
     t.initialized = true;
     state_->pipeline.reset();
     state_->target.reset();

@@ -1,5 +1,6 @@
 #pragma once
 
+#if KLVK_ENABLE_VULKAN
 #include <array>
 #include <memory>
 #include <optional>
@@ -157,3 +158,4 @@ struct ShaderProgramInterface
 [[nodiscard]] u32 ShaderValueLocationCount(const ShaderValueType& type);
 
 }  // namespace klvk
+#endif

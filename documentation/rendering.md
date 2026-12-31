@@ -1,9 +1,34 @@
 # Rendering and Resources
 
+## Building a subset of the backends
+
+Both APIs are enabled by default. To ship an OpenGL-only application, add this top-level setting to the consuming project's `yae_project.json` and run `yae configure` again.
+
+```json
+"build_options": {
+    "KLVK_ENABLE_VULKAN": false
+}
+```
+
+For Vulkan alone set `KLVK_ENABLE_OPENGL` to `false` instead. Disabling both is an error. A project setting takes precedence over the CMake cache. Disabling Vulkan here also skips fetching Vulkan-Headers, Vulkan-Hpp and VulkanMemoryAllocator. Vulkan-only tests are omitted. CUDA Verlet requires Vulkan.
+
+For local experiments, leave the project defaults in place and use separate CMake caches.
+
+```sh
+yae configure --build_dir build-gl -- -DKLVK_ENABLE_VULKAN=OFF
+yae build --build_dir build-gl klvk_minimal_quad_example
+build-gl/bin/klvk_minimal_quad_example --klvk graphics --json
+
+yae configure --build_dir build-vk -- -DKLVK_ENABLE_OPENGL=OFF
+yae build --build_dir build-vk klvk_minimal_quad_example
+```
+
+The CMake switch omits the backend from the build. YAE may already have fetched its dependencies by then. Set the switch back to `ON` to restore it in that directory. The public target exports both switches as numeric definitions for native extensions. Use `klvk::rhi::IsBackendBuilt` from `<klvk/rhi/backends.hpp>` to query a concrete API before probing a driver.
+
 ## Choosing a backend
 
-Use the same executable for both APIs. Automatic startup tries hardware Vulkan, hardware OpenGL,
-software Vulkan and software OpenGL, in that order. An explicit API selection has no fallback.
+Automatic startup tries hardware Vulkan, hardware OpenGL,
+software Vulkan and software OpenGL, in that order, skipping omitted APIs. An explicit API selection has no fallback.
 A failure after the application starts creating resources ends the run. There is no live backend switch.
 
 ```sh

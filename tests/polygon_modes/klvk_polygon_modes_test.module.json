@@ -1,4 +1,5 @@
 {
+    "BuildOption": "KLVK_ENABLE_VULKAN",
     "ModuleType": "Executable",
     "Dependencies": {
         "Public": [

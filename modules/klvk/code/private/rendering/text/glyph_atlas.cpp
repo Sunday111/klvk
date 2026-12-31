@@ -2,7 +2,9 @@
 
 #include <algorithm>
 
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
+#endif
 
 namespace klvk
 {
@@ -23,21 +25,6 @@ GlyphCache::GlyphCache(const FontFace& face, u32 pixel_size, edt::Vec2<u32> text
       texture_size_(texture_size)
 {
 }
-
-GlyphAtlas::GlyphAtlas(
-    DeviceContext& context,
-    const FontFace& face,
-    u32 pixel_size,
-    edt::Vec2<u32> texture_size,
-    size_t frames_in_flight)
-    : GlyphCache(face, pixel_size, texture_size),
-      context_(&context),
-      texture_(Texture::CreateEmptyR8(context, texture_size)),
-      staging_buffers_(frames_in_flight)
-{
-}
-
-GlyphAtlas::~GlyphAtlas() = default;
 
 bool GlyphCache::Place(edt::Vec2<u32> size, edt::Vec2<u32>& position)
 {
@@ -103,6 +90,22 @@ bool GlyphCache::Add(std::u32string_view codepoints)
     return packed_everything;
 }
 
+#if KLVK_ENABLE_VULKAN
+GlyphAtlas::GlyphAtlas(
+    DeviceContext& context,
+    const FontFace& face,
+    u32 pixel_size,
+    edt::Vec2<u32> texture_size,
+    size_t frames_in_flight)
+    : GlyphCache(face, pixel_size, texture_size),
+      context_(&context),
+      texture_(Texture::CreateEmptyR8(context, texture_size)),
+      staging_buffers_(frames_in_flight)
+{
+}
+
+GlyphAtlas::~GlyphAtlas() = default;
+
 void GlyphAtlas::EnsureStagingCapacity(size_t frame_index, size_t bytes)
 {
     GpuBuffer& buffer = staging_buffers_[frame_index];
@@ -145,6 +148,7 @@ void GlyphAtlas::RecordPendingUploads(vk::CommandBuffer command_buffer, size_t f
     texture_->RecordRegionUpdates(command_buffer, staging.GetHandle(), regions);
     pending_.clear();
 }
+#endif
 
 std::optional<GlyphCache::Glyph> GlyphCache::Find(char32_t codepoint) const
 {

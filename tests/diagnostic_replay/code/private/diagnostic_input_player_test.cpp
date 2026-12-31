@@ -1,5 +1,6 @@
 #include "diagnostics/replay/diagnostic_input_player.hpp"
 
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <array>
@@ -326,7 +327,8 @@ private:
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
         GlfwState glfw;
         glfw.Initialize();
-        (void)glfw.ConfigureForVulkan(false);
+        glfwDefaultWindowHints();
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         Window window(application, 320, 240);
         auto& ui = application.GetUi();
         glfw.ConfigureUi(window);

@@ -8,15 +8,21 @@
 #include <unordered_set>
 #include <vector>
 
+#include "quads.hpp"
+#if KLVK_ENABLE_OPENGL
 #include "gl_quads.hpp"
+#endif
 #include "graphics/rhi/native.hpp"
 #include "klvk/application.hpp"
 #include "klvk/error_handling.hpp"
+#include "klvk/text/glyph_cache.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/rhi/vulkan.hpp"
 #include "klvk/text/glyph_atlas.hpp"
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/graphics_pipeline_builder.hpp"
+#endif
 
 namespace klvk
 {
@@ -44,19 +50,25 @@ char32_t Decode(std::string_view& text)
     return code;
 }
 
+#if KLVK_ENABLE_VULKAN
 DescriptorSets CreateDescriptors(DeviceContext& device)
 {
     return DescriptorSets::Builder(device)
         .Binding(0, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
         .Build();
 }
+#endif
 
 struct Atlas
 {
+#if KLVK_ENABLE_VULKAN
     std::unique_ptr<GlyphAtlas> vk_atlas;
-    std::unique_ptr<GlAtlas> gl_atlas;
-    GlyphCache& glyphs;
     DescriptorSets descriptors;
+#endif
+#if KLVK_ENABLE_OPENGL
+    std::unique_ptr<GlAtlas> gl_atlas;
+#endif
+    GlyphCache& glyphs;
     Binding binding;
     std::unordered_set<char32_t> overflow;
     float baseline;
@@ -64,11 +76,14 @@ struct Atlas
     GlyphCache& Init(Application& app, FontFace& face, u32 size)
     {
         const edt::Vec2<u32> extent{1024, 1024};
+#if KLVK_ENABLE_OPENGL
         if (app.GetBackend() == rhi::Backend::OpenGL)
         {
             gl_atlas = std::make_unique<GlAtlas>(face, size, extent);
             return *gl_atlas;
         }
+#endif
+#if KLVK_ENABLE_VULKAN
         vk_atlas = std::make_unique<GlyphAtlas>(
             app.Vulkan().GetDeviceContext(),
             face,
@@ -76,10 +91,14 @@ struct Atlas
             extent,
             Application::kFramesInFlight);
         return *vk_atlas;
+#else
+        ErrorHandling::ThrowWithMessage("Unsupported UI backend");
+#endif
     }
 
     Atlas(Application& app, FontFace& face, u32 size) : glyphs(Init(app, face, size))
     {
+#if KLVK_ENABLE_VULKAN
         if (vk_atlas)
         {
             const Texture& texture = vk_atlas->GetTexture();
@@ -87,8 +106,10 @@ struct Atlas
             descriptors.WriteImage(0, 0, texture.GetView(), texture.GetSampler());
             binding.set = descriptors.Get(0);
         }
-        else
-            binding.texture = gl_atlas->texture;
+#endif
+#if KLVK_ENABLE_OPENGL
+        if (gl_atlas) binding.texture = gl_atlas->texture;
+#endif
         ErrorHandling::Ensure(glyphs.Add(U"\ufffdH"), "Cannot initialise the UI glyph atlas");
         baseline = (glyphs.GetLineHeight() + glyphs.Find(U'H')->bearing.y()) * 0.5f;
     }
@@ -141,10 +162,14 @@ struct Atlas
 struct Image
 {
     std::shared_ptr<const void> texture;
+#if KLVK_ENABLE_VULKAN
     vk::UniqueSampler sampler;
     DescriptorSets descriptors;
+#endif
     Mode mode;
+#if KLVK_ENABLE_OPENGL
     std::unique_ptr<GlSampler> gl_sampler;
+#endif
     Binding binding;
 };
 
@@ -153,11 +178,13 @@ struct Clip
     Vec2f min;
     Vec2f max;
 
-    [[nodiscard]] vk::Rect2D Scissor() const
+    [[nodiscard]] ScissorRect Scissor() const
     {
         return {
-            {static_cast<i32>(min.x()), static_cast<i32>(min.y())},
-            {static_cast<u32>(max.x() - min.x()), static_cast<u32>(max.y() - min.y())}};
+            static_cast<i32>(min.x()),
+            static_cast<i32>(min.y()),
+            static_cast<u32>(max.x() - min.x()),
+            static_cast<u32>(max.y() - min.y())};
     }
 
     bool Trim(Quad& quad) const
@@ -202,10 +229,14 @@ struct KikiRenderer::State
     Application& app;
     std::unique_ptr<FontFace> font;
     std::unordered_map<u32, Atlas> atlases;
+#if KLVK_ENABLE_OPENGL
     std::unique_ptr<GlQuads> gl_quads;
+#endif
+#if KLVK_ENABLE_VULKAN
     PipelineLayout layout;
     vk::UniquePipeline pipeline;
     std::array<GpuBuffer, Application::kFramesInFlight> buffers;
+#endif
     std::vector<Quad> quads;
     std::vector<Batch> batches;
     u64 next_id = 1;
@@ -213,18 +244,21 @@ struct KikiRenderer::State
     std::array<std::vector<Image>, Application::kFramesInFlight> retired;
     size_t last_slot = 0;
     Vec2f extent{};
-    vk::Rect2D full_scissor{};
+    ScissorRect full_scissor{};
 
     explicit State(Application& application)
         : app(application),
           font(FontFace::FromFile(app.GetContentDir() / "fonts" / "JetBrainsMonoNerdFontMono-Regular.ttf"))
     {
         const auto path = app.GetShaderDir() / "kiki";
+#if KLVK_ENABLE_OPENGL
         if (app.GetBackend() == rhi::Backend::OpenGL)
         {
             gl_quads = std::make_unique<GlQuads>(path);
             return;
         }
+#endif
+#if KLVK_ENABLE_VULKAN
         const std::array layouts{ForSize(16.f).descriptors.GetLayoutView()};
         const vk::PushConstantRange push{vk::ShaderStageFlagBits::eVertex, 0, sizeof(Vec2f)};
         layout = PipelineLayout{app.Vulkan().GetDeviceContext(), layouts, std::span{&push, 1}};
@@ -243,6 +277,7 @@ struct KikiRenderer::State
                        .VertexAttribute(6, 0, vk::Format::eR32Uint, offsetof(Quad, mode))
                        .AlphaBlend()
                        .Build();
+#endif
     }
 
     Atlas& ForSize(float size)
@@ -252,7 +287,7 @@ struct KikiRenderer::State
         return atlases.try_emplace(pixels, app, *font, pixels).first->second;
     }
 
-    void Add(vk::Rect2D scissor, Binding descriptor, Quad quad)
+    void Add(ScissorRect scissor, Binding descriptor, Quad quad)
     {
         if (batches.empty() || batches.back().descriptor != descriptor || batches.back().scissor != scissor)
             batches.push_back({scissor, descriptor, static_cast<u32>(quads.size()), 0});
@@ -326,13 +361,16 @@ kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSam
     Image image{};
     image.texture = rhi::NativeTexture::KeepAlive(texture);
     image.mode = channels == TextureChannels::Red ? Mode::Grayscale : Mode::Color;
+#if KLVK_ENABLE_OPENGL
     if (state_->gl_quads)
     {
         image.gl_sampler = std::make_unique<GlSampler>(sampler);
         image.binding.texture = rhi::NativeTexture::Name(texture);
         image.binding.sampler = image.gl_sampler->name;
     }
-    else
+#endif
+#if KLVK_ENABLE_VULKAN
+    if (state_->app.GetBackend() == rhi::Backend::Vulkan)
     {
         constexpr std::array addresses{
             vk::SamplerAddressMode::eRepeat,
@@ -358,6 +396,7 @@ kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSam
         image.descriptors.WriteImage(0, 0, rhi::NativeTexture::View(texture), image.sampler.get());
         image.binding.set = image.descriptors.Get(0);
     }
+#endif
     const u64 id = state_->next_id++;
     state_->images.emplace(id, std::move(image));
     return {id};
@@ -392,12 +431,15 @@ void KikiRenderer::Upload(const kiki::DrawList& commands)
     s.full_scissor = Clip{{}, s.extent}.Scissor();
     for (const auto& command : commands) s.Build(command);
     if (s.quads.empty()) return;
+#if KLVK_ENABLE_OPENGL
     if (s.gl_quads)
     {
         for (auto& [size, atlas] : s.atlases) atlas.gl_atlas->Upload();
         s.gl_quads->Upload(s.quads, s.extent);
         return;
     }
+#endif
+#if KLVK_ENABLE_VULKAN
     const auto command_buffer = s.app.Vulkan().GetCurrentCommandBuffer();
     for (auto& [size, atlas] : s.atlases) atlas.vk_atlas->RecordPendingUploads(command_buffer, slot);
     auto bytes = std::as_bytes(std::span{s.quads});
@@ -412,17 +454,21 @@ void KikiRenderer::Upload(const kiki::DrawList& commands)
             GpuBufferHostAccess::SequentialWrite};
     }
     buffer.Write(bytes);
+#endif
 }
 
 void KikiRenderer::Render()
 {
     const State& s = *state_;
     if (s.batches.empty()) return;
+#if KLVK_ENABLE_OPENGL
     if (s.gl_quads)
     {
         s.gl_quads->Render(s.batches, s.extent);
         return;
     }
+#endif
+#if KLVK_ENABLE_VULKAN
     const auto command = s.app.Vulkan().GetCurrentCommandBuffer();
     const auto layout = s.layout.GetHandle();
     const std::array buffers{s.buffers[s.last_slot].GetHandle()};
@@ -442,8 +488,11 @@ void KikiRenderer::Render()
             const std::array descriptors{active};
             command.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, 0, descriptors, {});
         }
-        command.setScissor(0, std::span{&batch.scissor, 1});
+        const auto& rect = batch.scissor;
+        const vk::Rect2D scissor{{rect.x, rect.y}, {rect.width, rect.height}};
+        command.setScissor(0, std::span{&scissor, 1});
         command.draw(4, batch.count, 0, batch.first);
     }
+#endif
 }
 }  // namespace klvk

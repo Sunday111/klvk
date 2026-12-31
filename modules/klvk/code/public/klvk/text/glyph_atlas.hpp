@@ -1,6 +1,7 @@
 #pragma once
 
 #include "klvk/text/glyph_cache.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/gpu_buffer.hpp"
 #include "klvk/vulkan/texture.hpp"
 
@@ -37,3 +38,4 @@ private:
     std::vector<GpuBuffer> staging_buffers_;
 };
 }  // namespace klvk
+#endif

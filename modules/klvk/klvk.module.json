@@ -24,7 +24,11 @@
             "freetype"
         ]
     },
+    "CMakeOptions": {
+        "KLVK_ENABLE_OPENGL": true
+    },
     "ExtraCMakeFiles": [
+        "backends",
         "ffmpeg"
     ],
     "CopyDirectoriesAfterBuild": [

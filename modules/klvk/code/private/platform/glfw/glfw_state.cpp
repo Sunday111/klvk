@@ -1,5 +1,6 @@
 #include "glfw_state.hpp"
 
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <stdexcept>
@@ -31,6 +32,7 @@ void GlfwState::Uninitialize()
     initialized_ = false;
 }
 
+#if KLVK_ENABLE_OPENGL
 void GlfwState::ConfigureForOpenGL(bool hidden)
 {
     glfwDefaultWindowHints();
@@ -45,7 +47,9 @@ void GlfwState::ConfigureForOpenGL(bool hidden)
         glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
     }
 }
+#endif
 
+#if KLVK_ENABLE_VULKAN
 bool GlfwState::ConfigureForVulkan(bool hidden)
 {
     glfwDefaultWindowHints();
@@ -71,6 +75,7 @@ bool GlfwState::IsVulkanSupported() const
 {
     return glfwVulkanSupported() == GLFW_TRUE;
 }
+#endif
 
 edt::Vec2f GlfwState::GetPrimaryMonitorContentScale() const
 {
