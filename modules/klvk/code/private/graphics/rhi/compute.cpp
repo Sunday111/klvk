@@ -4,12 +4,17 @@
 #include <stdexcept>
 
 #include "klvk/application.hpp"
+#include "klvk/integral_aliases.hpp"
+#if KLVK_ENABLE_OPENGL
 #include "klvk/opengl/shader.hpp"
+#endif
+#if KLVK_ENABLE_VULKAN
 #include "klvk/rhi/vulkan.hpp"
 #include "klvk/shader/shader_module.hpp"
 #include "klvk/vulkan/descriptor_sets.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/pipeline_layout.hpp"
+#endif
 #include "native.hpp"
 
 namespace klvk::rhi
@@ -19,10 +24,14 @@ struct ComputePipeline::State
     Application& owner;
     NativeBuffer storage;
     u32 bytes;
+#if KLVK_ENABLE_OPENGL
     GLuint program{}, uniform{};
+#endif
+#if KLVK_ENABLE_VULKAN
     DescriptorSets descriptors;
     PipelineLayout layout;
     vk::UniquePipeline pipeline;
+#endif
 
     State(Graphics& graphics, const Buffer& buffer, u32 size)
         : owner(graphics.GetApplication()),
@@ -31,12 +40,15 @@ struct ComputePipeline::State
     {
     }
 
+#if KLVK_ENABLE_OPENGL
     ~State()
     {
         if (uniform) gl::DeleteBuffers(1, &uniform);
         if (program) gl::DeleteProgram(program);
     }
+#endif
 
+#if KLVK_ENABLE_VULKAN
     void BuildVulkan(const std::filesystem::path& shader, size_t size)
     {
         auto& device = owner.Vulkan().GetDeviceContext();
@@ -82,6 +94,7 @@ struct ComputePipeline::State
             .setDstAccessMask(A::eShaderStorageRead | A::eShaderStorageWrite | A::eVertexAttributeRead);
         cmd.pipelineBarrier2(vk::DependencyInfo{}.setBufferMemoryBarriers(barrier));
     }
+#endif
 };
 
 ComputePipeline::ComputePipeline(
@@ -93,13 +106,17 @@ ComputePipeline::ComputePipeline(
 {
     if (bytes % 4 || bytes > 128)
         throw std::invalid_argument("Compute constants must be 4-byte aligned and at most 128 bytes");
+#if KLVK_ENABLE_OPENGL
     if (state_->owner.IsOpenGL())
     {
         state_->program = gl::BuildProgram(std::array{gl::ShaderStage{GL_COMPUTE_SHADER, shader}});
         if (bytes) gl::CreateBuffers(1, &state_->uniform);
+        return;
     }
-    else
-        state_->BuildVulkan(shader, storage.Size());
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->BuildVulkan(shader, storage.Size());
+#endif
 }
 
 void ComputePipeline::Dispatch(Graphics& graphics, std::array<u32, 3> groups, std::span<const std::byte> constants)
@@ -111,6 +128,7 @@ void ComputePipeline::Dispatch(Graphics& graphics, std::array<u32, 3> groups, st
     const auto& limits = owner.GetCapabilities().limits.max_dispatch;
     for (size_t i = 0; i < groups.size(); ++i)
         if (!groups[i] || groups[i] > limits[i]) throw std::out_of_range("Invalid compute dispatch dimensions");
+#if KLVK_ENABLE_OPENGL
     if (owner.IsOpenGL())
     {
         gl::UseProgram(state_->program);
@@ -124,11 +142,12 @@ void ComputePipeline::Dispatch(Graphics& graphics, std::array<u32, 3> groups, st
         }
         gl::DispatchCompute(groups[0], groups[1], groups[2]);
         gl::MemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
+        return;
     }
-    else
-    {
-        owner.RetainForFrame(state_);
-        state_->DispatchVulkan(groups, constants.data());
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    owner.RetainForFrame(state_);
+    state_->DispatchVulkan(groups, constants.data());
+#endif
 }
 }  // namespace klvk::rhi

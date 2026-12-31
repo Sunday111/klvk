@@ -4,114 +4,176 @@
 
 #include "graphics/shader/shader_config.hpp"
 #include "graphics_state.hpp"
+#if KLVK_ENABLE_OPENGL
 #include "klvk/opengl/shader.hpp"
+#endif
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/graphics_pipeline_builder.hpp"
+#endif
 
 namespace klvk::rhi
 {
 namespace
 {
-struct StencilOperation
+#if KLVK_ENABLE_OPENGL
+GLenum ToGL(StencilOp op)
 {
-    vk::StencilOp vk;
-    GLenum gl;
-};
-StencilOperation Convert(StencilOp op)
+    using enum StencilOp;
+    switch (op)
+    {
+    case Keep:
+        return GL_KEEP;
+    case Zero:
+        return GL_ZERO;
+    case Replace:
+        return GL_REPLACE;
+    case Invert:
+        return GL_INVERT;
+    case IncrementWrap:
+        return GL_INCR_WRAP;
+    case DecrementWrap:
+        return GL_DECR_WRAP;
+    }
+    throw std::invalid_argument("Unknown stencil operation");
+}
+GLenum ToGL(StencilCompare compare)
+{
+    using enum StencilCompare;
+    switch (compare)
+    {
+    case Always:
+        return GL_ALWAYS;
+    case Equal:
+        return GL_EQUAL;
+    case NotEqual:
+        return GL_NOTEQUAL;
+    case Disabled:
+        break;
+    }
+    throw std::invalid_argument("Invalid stencil comparison");
+}
+GLenum ToGL(Topology topology)
+{
+    using enum Topology;
+    switch (topology)
+    {
+    case TriangleList:
+        return GL_TRIANGLES;
+    case TriangleStrip:
+        return GL_TRIANGLE_STRIP;
+    case TriangleFan:
+        return GL_TRIANGLE_FAN;
+    case PointList:
+        return GL_POINTS;
+    case LineList:
+        return GL_LINES;
+    case LineStrip:
+        return GL_LINE_STRIP;
+    }
+    throw std::invalid_argument("Unknown topology");
+}
+#endif
+int Components(VertexFormat format)
+{
+    using enum VertexFormat;
+    switch (format)
+    {
+    case Float:
+    case UInt:
+        return 1;
+    case Float2:
+        return 2;
+    case Float3:
+        return 3;
+    case Float4:
+    case RGBA8:
+        return 4;
+    }
+    throw std::invalid_argument("Unknown vertex format");
+}
+#if KLVK_ENABLE_VULKAN
+vk::StencilOp ToVulkan(StencilOp op)
 {
     using enum StencilOp;
     using O = vk::StencilOp;
     switch (op)
     {
     case Keep:
-        return {O::eKeep, GL_KEEP};
+        return O::eKeep;
     case Zero:
-        return {O::eZero, GL_ZERO};
+        return O::eZero;
     case Replace:
-        return {O::eReplace, GL_REPLACE};
+        return O::eReplace;
     case Invert:
-        return {O::eInvert, GL_INVERT};
+        return O::eInvert;
     case IncrementWrap:
-        return {O::eIncrementAndWrap, GL_INCR_WRAP};
+        return O::eIncrementAndWrap;
     case DecrementWrap:
-        return {O::eDecrementAndWrap, GL_DECR_WRAP};
+        return O::eDecrementAndWrap;
     }
     throw std::invalid_argument("Unknown stencil operation");
 }
-struct StencilComparison
-{
-    vk::CompareOp vk;
-    GLenum gl;
-};
-StencilComparison Convert(StencilCompare compare)
+vk::CompareOp ToVulkan(StencilCompare compare)
 {
     using enum StencilCompare;
     using C = vk::CompareOp;
     switch (compare)
     {
     case Always:
-        return {C::eAlways, GL_ALWAYS};
+        return C::eAlways;
     case Equal:
-        return {C::eEqual, GL_EQUAL};
+        return C::eEqual;
     case NotEqual:
-        return {C::eNotEqual, GL_NOTEQUAL};
+        return C::eNotEqual;
     case Disabled:
         break;
     }
     throw std::invalid_argument("Invalid stencil comparison");
 }
-struct Primitive
-{
-    vk::PrimitiveTopology vk;
-    GLenum gl;
-};
-Primitive Convert(Topology topology)
+vk::PrimitiveTopology ToVulkan(Topology topology)
 {
     using enum Topology;
     using T = vk::PrimitiveTopology;
     switch (topology)
     {
     case TriangleList:
-        return {T::eTriangleList, GL_TRIANGLES};
+        return T::eTriangleList;
     case TriangleStrip:
-        return {T::eTriangleStrip, GL_TRIANGLE_STRIP};
+        return T::eTriangleStrip;
     case TriangleFan:
-        return {T::eTriangleFan, GL_TRIANGLE_FAN};
+        return T::eTriangleFan;
     case PointList:
-        return {T::ePointList, GL_POINTS};
+        return T::ePointList;
     case LineList:
-        return {T::eLineList, GL_LINES};
+        return T::eLineList;
     case LineStrip:
-        return {T::eLineStrip, GL_LINE_STRIP};
+        return T::eLineStrip;
     }
     throw std::invalid_argument("Unknown topology");
 }
-struct Attribute
-{
-    vk::Format format;
-    GLint components;
-};
-Attribute Convert(VertexFormat format)
+vk::Format ToVulkan(VertexFormat format)
 {
     using enum VertexFormat;
     using F = vk::Format;
     switch (format)
     {
     case Float:
-        return {F::eR32Sfloat, 1};
+        return F::eR32Sfloat;
     case Float2:
-        return {F::eR32G32Sfloat, 2};
+        return F::eR32G32Sfloat;
     case Float3:
-        return {F::eR32G32B32Sfloat, 3};
+        return F::eR32G32B32Sfloat;
     case Float4:
-        return {F::eR32G32B32A32Sfloat, 4};
+        return F::eR32G32B32A32Sfloat;
     case UInt:
-        return {F::eR32Uint, 1};
+        return F::eR32Uint;
     case RGBA8:
-        return {F::eR8G8B8A8Unorm, 4};
+        return F::eR8G8B8A8Unorm;
     }
     throw std::invalid_argument("Unknown vertex format");
 }
+
 vk::ShaderStageFlags Stages(Stage stage)
 {
     using S = vk::ShaderStageFlagBits;
@@ -119,6 +181,7 @@ vk::ShaderStageFlags Stages(Stage stage)
     if (stage == Stage::Fragment) return S::eFragment;
     return S::eVertex | S::eFragment;
 }
+#endif
 }  // namespace
 
 Pipeline::Pipeline() = default;
@@ -143,13 +206,14 @@ VertexDefine VertexDefine::Load(const std::filesystem::path& config, std::string
     return {std::move(name), fallback};
 }
 
+#if KLVK_ENABLE_OPENGL
 void Pipeline::State::BuildGL()
 {
     std::vector<gl::ShaderStage> stages{{GL_VERTEX_SHADER, desc.vertex}, {GL_FRAGMENT_SHADER, desc.fragment}};
     for (const auto& define : desc.vertex_defines) stages.front().defines.push_back({define.name, define.value});
     if (!desc.geometry.empty()) stages.push_back({GL_GEOMETRY_SHADER, desc.geometry});
     program = gl::BuildProgram(stages);
-    mode = Convert(desc.topology).gl;
+    mode = ToGL(desc.topology);
     gl::CreateVertexArrays(1, &vao);
     for (auto b : desc.bindings) gl::VertexArrayBindingDivisor(vao, b.binding, b.instance ? 1 : 0);
     for (auto a : desc.attributes)
@@ -164,7 +228,7 @@ void Pipeline::State::BuildGL()
             gl::VertexArrayAttribFormat(
                 vao,
                 a.location,
-                Convert(a.format).components,
+                Components(a.format),
                 packed ? GL_UNSIGNED_BYTE : GL_FLOAT,
                 packed ? GL_TRUE : GL_FALSE,
                 a.offset);
@@ -176,6 +240,8 @@ void Pipeline::State::BuildGL()
         gl::NamedBufferStorage(constants, (desc.constant_bytes + 15u) & ~15u, nullptr, GL_DYNAMIC_STORAGE_BIT);
     }
 }
+#endif
+#if KLVK_ENABLE_VULKAN
 void Pipeline::State::BuildVulkan()
 {
     auto& device = owner->Vulkan().GetDeviceContext();
@@ -185,7 +251,7 @@ void Pipeline::State::BuildVulkan()
     const auto range = vk::PushConstantRange{Stages(desc.constant_stage), 0, desc.constant_bytes};
     layout = PipelineLayout(device, {&view, desc.textures ? 1u : 0u}, {&range, desc.constant_bytes ? 1u : 0u});
     GraphicsPipelineBuilder builder(*owner);
-    builder.Layout(layout).Topology(Convert(desc.topology).vk);
+    builder.Layout(layout).Topology(ToVulkan(desc.topology));
     const auto vertex = device.LoadShaderModule(desc.vertex);
     const auto fragment = device.LoadShaderModule(desc.fragment);
     std::vector<vk::SpecializationMapEntry> entries;
@@ -220,7 +286,7 @@ void Pipeline::State::BuildVulkan()
             b.binding,
             b.stride,
             b.instance ? vk::VertexInputRate::eInstance : vk::VertexInputRate::eVertex);
-    for (auto a : desc.attributes) builder.VertexAttribute(a.location, a.binding, Convert(a.format).format, a.offset);
+    for (auto a : desc.attributes) builder.VertexAttribute(a.location, a.binding, ToVulkan(a.format), a.offset);
     if (has_depth) builder.DepthFormat(owner->Vulkan().GetDepthFormat());
     if (has_stencil) builder.StencilFormat(owner->Vulkan().GetDepthFormat());
     if (desc.depth != Depth::Disabled)
@@ -251,10 +317,10 @@ void Pipeline::State::BuildVulkan()
         auto face = [&](StencilOp pass)
         {
             return vk::StencilOpState{
-                Convert(stencil.fail).vk,
-                Convert(pass).vk,
-                Convert(stencil.depth_fail).vk,
-                Convert(stencil.compare).vk,
+                ToVulkan(stencil.fail),
+                ToVulkan(pass),
+                ToVulkan(stencil.depth_fail),
+                ToVulkan(stencil.compare),
                 stencil.compare_mask,
                 stencil.write_mask,
                 stencil.reference};
@@ -263,6 +329,7 @@ void Pipeline::State::BuildVulkan()
     }
     pipeline = builder.Build();
 }
+#endif
 
 Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
 {
@@ -291,7 +358,7 @@ Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
     {
         const auto binding = std::ranges::find(desc.bindings, attribute.binding, &VertexBinding::binding);
         const u32 bytes =
-            attribute.format == VertexFormat::RGBA8 ? 4u : 4u * static_cast<u32>(Convert(attribute.format).components);
+            attribute.format == VertexFormat::RGBA8 ? 4u : 4u * static_cast<u32>(Components(attribute.format));
         if (binding == desc.bindings.end() || attribute.location >= limits.max_vertex_attributes ||
             attribute.offset > binding->stride || bytes > binding->stride - attribute.offset ||
             std::ranges::count(desc.attributes, attribute.location, &VertexAttribute::location) != 1)
@@ -306,10 +373,16 @@ Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
     p.has_depth = has_depth;
     p.has_stencil = has_stencil;
     p.textures.resize(desc.textures);
+#if KLVK_ENABLE_OPENGL
     if (p.owner->IsOpenGL())
+    {
         p.BuildGL();
-    else
-        p.BuildVulkan();
+        return result;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    p.BuildVulkan();
+#endif
     return result;
 }
 
@@ -325,6 +398,7 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         (p.has_depth != app.IsDepthBufferEnabled() || p.has_stencil != app.IsStencilBufferEnabled()))
         throw std::logic_error("Recreate display pipelines after changing depth or stencil attachments");
     state_->pipeline = pipeline.state_;
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         gl::UseProgram(p.program);
@@ -350,17 +424,9 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         {
             gl::Enable(GL_STENCIL_TEST);
             gl::StencilMask(stencil.write_mask);
-            gl::StencilFunc(Convert(stencil.compare).gl, stencil.reference, stencil.compare_mask);
-            gl::StencilOpSeparate(
-                GL_FRONT,
-                Convert(stencil.fail).gl,
-                Convert(stencil.depth_fail).gl,
-                Convert(stencil.front_pass).gl);
-            gl::StencilOpSeparate(
-                GL_BACK,
-                Convert(stencil.fail).gl,
-                Convert(stencil.depth_fail).gl,
-                Convert(stencil.back_pass).gl);
+            gl::StencilFunc(ToGL(stencil.compare), stencil.reference, stencil.compare_mask);
+            gl::StencilOpSeparate(GL_FRONT, ToGL(stencil.fail), ToGL(stencil.depth_fail), ToGL(stencil.front_pass));
+            gl::StencilOpSeparate(GL_BACK, ToGL(stencil.fail), ToGL(stencil.depth_fail), ToGL(stencil.back_pass));
         }
         gl::FrontFace(d.cull_clockwise ? GL_CW : GL_CCW);
         if (d.cull_clockwise)
@@ -382,12 +448,13 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         }
         else
             gl::Disable(GL_BLEND);
+        return;
     }
-    else
-    {
-        state_->app.RetainForFrame(state_->pipeline);
-        app.Vulkan().GetCurrentCommandBuffer().bindPipeline(vk::PipelineBindPoint::eGraphics, p.pipeline.get());
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->app.RetainForFrame(state_->pipeline);
+    app.Vulkan().GetCurrentCommandBuffer().bindPipeline(vk::PipelineBindPoint::eGraphics, p.pipeline.get());
+#endif
 }
 void Graphics::SetConstants(std::span<const std::byte> bytes)
 {
@@ -395,15 +462,21 @@ void Graphics::SetConstants(std::span<const std::byte> bytes)
     if (!state_->pipeline || bytes.empty() || bytes.size() != state_->pipeline->desc.constant_bytes)
         throw std::invalid_argument("Constants do not match pipeline layout");
     auto& p = *state_->pipeline;
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
+    {
         gl::NamedBufferSubData(p.constants, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
-    else
-        app.Vulkan().GetCurrentCommandBuffer().pushConstants(
-            p.layout.GetHandle(),
-            Stages(p.desc.constant_stage),
-            0,
-            p.desc.constant_bytes,
-            bytes.data());
+        return;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    app.Vulkan().GetCurrentCommandBuffer().pushConstants(
+        p.layout.GetHandle(),
+        Stages(p.desc.constant_stage),
+        0,
+        p.desc.constant_bytes,
+        bytes.data());
+#endif
 }
 
 }  // namespace klvk::rhi

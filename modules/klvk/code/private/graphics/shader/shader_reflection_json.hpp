@@ -1,5 +1,6 @@
 #pragma once
 
+#if KLVK_ENABLE_VULKAN
 #include <slang.h>
 
 #include "klvk/shader/shader_interface.hpp"
@@ -17,3 +18,4 @@ public:
 };
 
 }  // namespace klvk
+#endif

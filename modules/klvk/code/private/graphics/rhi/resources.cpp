@@ -4,11 +4,14 @@
 
 #include "graphics_state.hpp"
 #include "klvk/image/image_decoder.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
+#endif
 #include "native.hpp"
 
 namespace klvk::rhi
 {
+#if KLVK_ENABLE_VULKAN
 DescriptorSets Samplers(DeviceContext& device, u32 count)
 {
     DescriptorSets::Builder builder(device);
@@ -16,6 +19,7 @@ DescriptorSets Samplers(DeviceContext& device, u32 count)
         builder.Binding(i, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment);
     return builder.Build();
 }
+#endif
 
 Texture::State::State()
 {
@@ -35,10 +39,16 @@ void Buffer::Write(std::span<const std::byte> bytes)
 {
     if (bytes.empty()) return;
     if (bytes.size() > Size()) throw std::out_of_range("Buffer upload exceeds capacity");
+#if KLVK_ENABLE_OPENGL
     if (state_->name)
+    {
         gl::NamedBufferSubData(state_->name, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
-    else
-        state_->buffer.Write(bytes);
+        return;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->buffer.Write(bytes);
+#endif
 }
 
 Texture::Texture() = default;
@@ -61,6 +71,7 @@ bool NativeTexture::Initialized(const Texture& t)
 {
     return t.state_ && t.state_->initialized;
 }
+#if KLVK_ENABLE_VULKAN
 vk::ImageView NativeTexture::View(const Texture& t)
 {
     return t.state_->View();
@@ -69,17 +80,28 @@ vk::Sampler NativeTexture::Sampler(const Texture& t)
 {
     return t.state_->Sampler();
 }
+#endif
+#if KLVK_ENABLE_OPENGL
 GLuint NativeTexture::Name(const Texture& t)
 {
     return t.state_->name;
 }
+#endif
 
 NativeBuffer NativeBuffer::Storage(Graphics& graphics, const Buffer& buffer)
 {
     if (!buffer.state_ || buffer.state_->owner != &graphics.GetApplication() ||
         buffer.state_->usage != BufferUsage::StorageVertex)
         throw std::invalid_argument("Expected a storage buffer from this application");
-    return {buffer.state_, buffer.state_->buffer.GetHandle(), buffer.state_->name};
+    NativeBuffer result{};
+    result.lifetime = buffer.state_;
+#if KLVK_ENABLE_VULKAN
+    result.handle = buffer.state_->buffer.GetHandle();
+#endif
+#if KLVK_ENABLE_OPENGL
+    result.name = buffer.state_->name;
+#endif
+    return result;
 }
 
 Buffer Graphics::CreateBuffer(BufferUsage usage, size_t bytes)
@@ -93,18 +115,20 @@ Buffer Graphics::CreateBuffer(BufferUsage usage, size_t bytes)
     b.owner = &state_->app;
     b.usage = usage;
     b.size = bytes;
+#if KLVK_ENABLE_OPENGL
     if (b.owner->IsOpenGL())
     {
         gl::CreateBuffers(1, &b.name);
         gl::NamedBufferStorage(b.name, static_cast<GLsizeiptr>(bytes), nullptr, GL_DYNAMIC_STORAGE_BIT);
+        return result;
     }
-    else
-    {
-        using U = vk::BufferUsageFlagBits;
-        vk::BufferUsageFlags flags = usage == BufferUsage::Index ? U::eIndexBuffer : U::eVertexBuffer;
-        if (usage == BufferUsage::StorageVertex) flags |= U::eStorageBuffer;
-        b.buffer = GpuBuffer(b.owner->Vulkan().GetDeviceContext(), flags, bytes, true);
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    using U = vk::BufferUsageFlagBits;
+    vk::BufferUsageFlags flags = usage == BufferUsage::Index ? U::eIndexBuffer : U::eVertexBuffer;
+    if (usage == BufferUsage::StorageVertex) flags |= U::eStorageBuffer;
+    b.buffer = GpuBuffer(b.owner->Vulkan().GetDeviceContext(), flags, bytes, true);
+#endif
     return result;
 }
 
@@ -121,6 +145,7 @@ Texture Graphics::CreateTexture(edt::Vec2<u32> size, std::span<const u8> pixels,
     t.size = size;
     t.grayscale = grayscale;
     t.initialized = true;
+#if KLVK_ENABLE_OPENGL
     if (t.owner->IsOpenGL())
     {
         gl::CreateTextures(GL_TEXTURE_2D, 1, &t.name);
@@ -143,14 +168,15 @@ Texture Graphics::CreateTexture(edt::Vec2<u32> size, std::span<const u8> pixels,
             GL_UNSIGNED_BYTE,
             pixels.data());
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        return result;
     }
-    else
-    {
-        auto& device = t.owner->Vulkan().GetDeviceContext();
-        t.texture = grayscale ? klvk::Texture::CreateR8(device, size, pixels)
-                              : klvk::Texture::CreateRgba8(device, size, pixels);
-        t.Bind(device);
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    auto& device = t.owner->Vulkan().GetDeviceContext();
+    t.texture =
+        grayscale ? klvk::Texture::CreateR8(device, size, pixels) : klvk::Texture::CreateRgba8(device, size, pixels);
+    t.Bind(device);
+#endif
     return result;
 }
 Texture Graphics::CreateRgba8(edt::Vec2<u32> size, std::span<const u8> pixels)
@@ -178,6 +204,7 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
             throw std::invalid_argument("Invalid R8 region");
         total += region.pixels.size();
     }
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -195,7 +222,9 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
         return;
     }
+#endif
 
+#if KLVK_ENABLE_VULKAN
     // The slot fence protects reuse across frames. Separate batches in the same
     // frame must never overwrite bytes referenced by an earlier copy.
     state_->app.RetainForFrame(texture.state_);
@@ -224,6 +253,7 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
     }
     app.RetainForFrame(staging);
     t.texture->RecordRegionUpdates(app.Vulkan().GetCurrentCommandBuffer(), staging->GetHandle(), copies);
+#endif
 }
 
 Texture Graphics::CreateFromEncoded(std::span<const u8> encoded)

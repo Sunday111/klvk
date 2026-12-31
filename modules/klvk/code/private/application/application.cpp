@@ -3,7 +3,9 @@
 #include <fmt/format.h>
 
 #include <array>
+#include <klvk/rhi/backends.hpp>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <span>
 #include <utility>
 #include <vector>
@@ -13,7 +15,9 @@
 #include "diagnostics/diagnostic_window.hpp"
 #include "diagnostics/replay/input_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
+#if KLVK_ENABLE_OPENGL
 #include "graphics/opengl/context.hpp"
+#endif
 #include "klvk/diagnostics/perf_recorder.hpp"
 #include "klvk/diagnostics/speedscope_exporter.hpp"
 #include "klvk/error_handling.hpp"
@@ -26,14 +30,16 @@
 #include "klvk/kiki/style.hpp"
 #include "klvk/platform/os/os.hpp"
 #include "klvk/reflection/register_types.hpp"
-#include "klvk/rhi/vulkan.hpp"
 #include "klvk/timing/timer_manager.hpp"
+#if KLVK_ENABLE_VULKAN
+#include "klvk/rhi/vulkan.hpp"
 #include "klvk/vulkan/depth_stencil_format.hpp"
 #include "klvk/vulkan/device_context.hpp"
 #include "klvk/vulkan/offscreen_render_target.hpp"
 #include "klvk/vulkan/render_target.hpp"
 #include "klvk/vulkan/swapchain.hpp"
 #include "klvk/vulkan/vulkan_common.hpp"
+#endif
 #include "klvk/window.hpp"
 #include "platform/glfw/glfw_state.hpp"
 
@@ -44,34 +50,44 @@ struct Application::State
 {
     struct FrameInFlight
     {
+#if KLVK_ENABLE_VULKAN
         vk::UniqueCommandPool command_pool;
         vk::CommandBuffer command_buffer = nullptr;
         vk::UniqueSemaphore image_available;
         vk::UniqueFence in_flight;
+#endif
         std::vector<std::shared_ptr<void>> retained;
     };
 
     GlfwState glfw_;
     std::unique_ptr<Window> window_;
+#if KLVK_ENABLE_OPENGL
     std::unique_ptr<gl::Context> gl_;
+#endif
     rhi::RenderingSettings settings_;
     rhi::DeviceCapabilities capabilities_;
     rhi::Resolution resolution_;
     bool probe_ = false;
     bool configured_ = false;
+#if KLVK_ENABLE_VULKAN
     std::unique_ptr<DeviceContext> device_context_;
     std::unique_ptr<RenderTarget> render_target_;
     Swapchain* swapchain_ = nullptr;
+#endif
     std::array<FrameInFlight, kFramesInFlight> frames_{};
+#if KLVK_ENABLE_VULKAN
     // One per swapchain image: signaled by the last submit that rendered to the image.
     std::vector<vk::UniqueSemaphore> render_finished_;
+#endif
 
     std::filesystem::path executable_dir_;
 
     edt::Vec4f clear_color_{};
     edt::Vec2<u32> frame_size_{};
     size_t frame_index_ = 0;
+#if KLVK_ENABLE_VULKAN
     u32 image_index_ = 0;
+#endif
     bool frame_active_ = false;
     bool depth_buffer_enabled_ = false;
     bool stencil_buffer_enabled_ = false;
@@ -94,11 +110,13 @@ struct Application::State
     std::unique_ptr<DiagnosticWindow> diagnostic_window_;
     bool embedded_diagnostics_ = false;
 
+#if KLVK_ENABLE_VULKAN
     // Depth and stencil share one image, so either one being enabled binds it.
     [[nodiscard]] bool DepthStencilAttachmentEnabled() const
     {
         return depth_buffer_enabled_ || stencil_buffer_enabled_;
     }
+#endif
 
     // The fixed step is exact nanoseconds, so logical time is an integer product
     // rather than an accumulated float and a replayed run lands on precisely the
@@ -122,7 +140,9 @@ struct Application::State
     {
         if (diagnostic_runner_ && window_->ReplayStopRequested())
         {
+#if KLVK_ENABLE_VULKAN
             if (device_context_) device_context_->WaitIdle();
+#endif
             diagnostic_runner_->RestoreLiveInput();
             diagnostic_runner_.reset();
             frame_clock_.ResumeLiveTime(completed_frames_);
@@ -159,6 +179,7 @@ struct Application::State
 
     FrameInFlight& CurrentFrame() { return frames_[frame_index_]; }
 
+#if KLVK_ENABLE_VULKAN
     void CreateFrames()
     {
         vk::Device device = device_context_->GetDevice();
@@ -223,6 +244,7 @@ struct Application::State
     }
 
     bool auto_clear_ = true;
+#endif
     ApplicationFrameClock frame_clock_;
     std::unique_ptr<KikiRenderer> ui_renderer_;
     kiki::Context ui_;
@@ -245,11 +267,13 @@ Application::Application()
 
 Application::~Application()
 {
+#if KLVK_ENABLE_VULKAN
     if (state_->device_context_)
     {
         state_->device_context_->WaitIdle();
     }
     if (state_->device_context_) state_->DestroyFrames();
+#endif
 }
 
 void Application::RetainForFrame(std::shared_ptr<void> resource)
@@ -291,16 +315,21 @@ u64 Application::GetFrameId() const noexcept
 
 void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hardware_only)
 {
+#if KLVK_ENABLE_VULKAN
     bool realize_hidden_x11 = false;
+#endif
     if (!state_->offscreen_)
     {
-        if (backend == rhi::Backend::OpenGL)
-            state_->glfw_.ConfigureForOpenGL(hidden);
-        else
+#if KLVK_ENABLE_OPENGL
+        if (backend == rhi::Backend::OpenGL) state_->glfw_.ConfigureForOpenGL(hidden);
+#endif
+#if KLVK_ENABLE_VULKAN
+        if (backend == rhi::Backend::Vulkan)
         {
             realize_hidden_x11 = state_->glfw_.ConfigureForVulkan(hidden);
             ErrorHandling::Ensure(state_->glfw_.IsVulkanSupported(), "GLFW reports no Vulkan support");
         }
+#endif
     }
 
     {
@@ -343,6 +372,7 @@ void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hard
     {
         state_->window_->SetFixedFramebufferSize(*state_->run_config_->framebuffer_size);
     }
+#if KLVK_ENABLE_VULKAN
     if (realize_hidden_x11)
     {
         state_->glfw_.ShowWindow(*state_->window_);
@@ -352,8 +382,10 @@ void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hard
             state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
         }
     }
+#endif
 
     const auto requirements = GetGraphicsRequirements();
+#if KLVK_ENABLE_OPENGL
     if (backend == rhi::Backend::OpenGL)
     {
         state_->gl_ =
@@ -364,6 +396,8 @@ void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hard
         if (hardware_only && GetCapabilities().software) throw std::runtime_error("only software OpenGL available");
         return;
     }
+#endif
+#if KLVK_ENABLE_VULKAN
     DeviceContext::Settings options;
     options.rendering = GetRenderingSettings();
     options.requirements = requirements;
@@ -416,6 +450,7 @@ void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hard
     }
     if (realize_hidden_x11) state_->glfw_.HideWindow(*state_->window_);
     state_->CreateFrames();
+#endif
 }
 
 void Application::Initialize()
@@ -431,14 +466,18 @@ void Application::Initialize()
     const auto required = GetGraphicsRequirements().backend;
     const auto requested = state_->settings_.backend;
     using enum rhi::Backend;
+    const auto preference = requested == Auto ? required : requested;
+    if (preference != Auto && !rhi::IsBackendBuilt(preference))
+        throw std::runtime_error(
+            preference == Vulkan ? "klvk was built without Vulkan support" : "klvk was built without OpenGL support");
     if (required != Auto && requested != Auto && required != requested)
         throw std::runtime_error(
             fmt::format("Application requires {}, requested {}", rhi::Name(required), rhi::Name(requested)));
     if (!state_->offscreen_) state_->glfw_.Initialize();
-    const auto preference = requested == Auto ? required : requested;
     std::string failures;
     auto attempt = [&](rhi::Backend api, bool hardware_only)
     {
+        if (!rhi::IsBackendBuilt(api)) return false;
         try
         {
             InitializeBackend(api, hidden, hardware_only);
@@ -452,11 +491,15 @@ void Application::Initialize()
                 hardware_only ? " hardware" : "",
                 error.what(),
                 api == Vulkan ? state_->resolution_.error : std::string{});
+#if KLVK_ENABLE_VULKAN
             state_->DestroyFrames();
             state_->swapchain_ = nullptr;
             state_->render_target_.reset();
             state_->device_context_.reset();
+#endif
+#if KLVK_ENABLE_OPENGL
             state_->gl_.reset();
+#endif
             state_->window_.reset();
             state_->resolution_ = {};
             state_->capabilities_ = {};
@@ -519,6 +562,7 @@ void Application::Run()
 
 void Application::RunImpl()
 {
+#if KLVK_ENABLE_VULKAN
     bool device_needs_emergency_wait = true;
     auto wait_for_device_on_failure = edt::OnScopeLeave(
         [this, &device_needs_emergency_wait]
@@ -528,6 +572,7 @@ void Application::RunImpl()
                 state_->device_context_->WaitIdleNoexcept();
             }
         });
+#endif
     Initialize();
     if (state_->run_config_ && !state_->run_config_->initial_kiki_settings.empty())
     {
@@ -538,6 +583,7 @@ void Application::RunImpl()
         if (state_->run_config_->framebuffer_size.has_value())
         {
             state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
+#if KLVK_ENABLE_VULKAN
             const auto framebuffer_size = state_->window_->GetFramebufferSize();
             const vk::Extent2D target_extent = state_->swapchain_ ? state_->swapchain_->GetExtent() : vk::Extent2D{};
             if (state_->swapchain_ &&
@@ -545,6 +591,7 @@ void Application::RunImpl()
             {
                 state_->RecreateSwapchain(*this);
             }
+#endif
         }
         state_->InitTime();
         state_->completed_frames_ = 0;
@@ -564,6 +611,7 @@ void Application::RunImpl()
     MainLoop();
     if (state_->perf_recorder_) state_->perf_recorder_->Finish();
 
+#if KLVK_ENABLE_VULKAN
     // Make the device idle before returning, while the application object - and
     // any Vulkan resources it owns as members - are still alive. This is what
     // lets applications keep pipelines, layouts and descriptor sets as owning members
@@ -571,6 +619,7 @@ void Application::RunImpl()
     // explicit teardown that waits and destroys each handle by hand.
     if (state_->device_context_) state_->device_context_->WaitIdle();
     device_needs_emergency_wait = false;
+#endif
     if (state_->diagnostic_runner_)
     {
         state_->diagnostic_runner_->ProcessAllCompleted();
@@ -701,6 +750,7 @@ void Application::PreTick()
             state_->window_->SetFramebufferSize(*state_->run_config_->framebuffer_size);
         }
         auto framebuffer_size = state_->window_->GetFramebufferSize();
+#if KLVK_ENABLE_OPENGL
         if (state_->gl_)
         {
             while (!framebuffer_size.x() || !framebuffer_size.y())
@@ -715,13 +765,17 @@ void Application::PreTick()
             BeforeSwapchainRender();
             return;
         }
+#endif
+#if KLVK_ENABLE_VULKAN
         const vk::Extent2D extent = state_->render_target_->GetExtent();
         if (state_->swapchain_ && (framebuffer_size.x() != extent.width || framebuffer_size.y() != extent.height))
         {
             if (!state_->RecreateSwapchain(*this)) return;
         }
+#endif
     }
 
+#if KLVK_ENABLE_VULKAN
     auto& frame = state_->CurrentFrame();
     vk::Device device = state_->device_context_->GetDevice();
 
@@ -871,6 +925,7 @@ void Application::PreTick()
     frame.command_buffer.setViewport(0, viewports);
     const std::array scissors{vk::Rect2D{{0, 0}, extent}};
     frame.command_buffer.setScissor(0, scissors);
+#endif
 }
 
 void Application::Tick() {}
@@ -891,6 +946,7 @@ void Application::PostTick()
     }
 
     const auto& drawings = state_->ui_.EndFrame();
+#if KLVK_ENABLE_OPENGL
     if (state_->gl_)
     {
         // A resize during Tick takes effect at the next BeginFrame.
@@ -903,8 +959,10 @@ void Application::PostTick()
         state_->gl_->EndFrame();
         state_->frame_active_ = false;
     }
-    else
-        SubmitVulkan(drawings, capture_without_ui);
+#endif
+#if KLVK_ENABLE_VULKAN
+    if (state_->device_context_) SubmitVulkan(drawings, capture_without_ui);
+#endif
     ++state_->completed_frames_;
     state_->frame_index_ = (state_->frame_index_ + 1) % kFramesInFlight;
     // Events arrive during PollEvents and are first observable by the tick that
@@ -913,6 +971,7 @@ void Application::PostTick()
     if (!state_->offscreen_) state_->glfw_.PollEvents();
 }
 
+#if KLVK_ENABLE_VULKAN
 void Application::SubmitVulkan(const kiki::DrawList& drawings, bool capture_without_ui)
 {
     auto& frame = state_->CurrentFrame();
@@ -1039,6 +1098,7 @@ void Application::SubmitVulkan(const kiki::DrawList& drawings, bool capture_with
         }
     }
 }
+#endif
 
 void Application::MainLoop()
 {
@@ -1233,6 +1293,7 @@ void Application::SetStencilBufferEnabled(bool enabled)
     state_->stencil_buffer_enabled_ = enabled;
 }
 
+#if KLVK_ENABLE_VULKAN
 VulkanFrame Application::Vulkan()
 {
     ErrorHandling::Ensure(state_->device_context_ != nullptr, "Vulkan backend required");
@@ -1261,6 +1322,7 @@ vk::CommandBuffer VulkanFrame::GetCurrentCommandBuffer() const
         "No frame is being recorded (must be between PreTick and PostTick)");
     return app_.state_->frames_[app_.state_->frame_index_].command_buffer;
 }
+#endif
 
 size_t Application::GetFrameInFlightIndex() const
 {

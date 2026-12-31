@@ -23,14 +23,17 @@ namespace klvk
 {
 
 class Window;
+#if KLVK_ENABLE_VULKAN
 class VulkanFrame;
-class Swapchain;
+#endif
 class TimerManager;
 class KikiRenderer;
 
 class Application
 {
+#if KLVK_ENABLE_VULKAN
     friend class VulkanFrame;
+#endif
     struct State;
 
 public:
@@ -137,15 +140,19 @@ public:
     // every frame. Independent of depth: a stencil-only pass leaves depth testing off.
     void SetStencilBufferEnabled(bool enabled);
 
+#if KLVK_ENABLE_VULKAN
     // Defined by the explicit native extension in klvk/rhi/vulkan.hpp.
     [[nodiscard]] VulkanFrame Vulkan();
+#endif
     [[nodiscard]] size_t GetFrameInFlightIndex() const;
 
 private:
     void RunImpl();
     void InitializeBackend(rhi::Backend backend, bool hidden, bool hardware_only);
     void BeginUi(edt::Vec2<u32> size);
+#if KLVK_ENABLE_VULKAN
     void SubmitVulkan(const kiki::DrawList& drawings, bool capture_without_ui);
+#endif
 
     std::unique_ptr<State> state_;
 };

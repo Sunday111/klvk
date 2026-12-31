@@ -3,7 +3,9 @@
 #include <stdexcept>
 
 #include "graphics_state.hpp"
+#if KLVK_ENABLE_VULKAN
 #include "klvk/vulkan/device_context.hpp"
+#endif
 #include "klvk/window.hpp"
 
 namespace klvk::rhi
@@ -12,10 +14,16 @@ Graphics::Graphics(Application& app) : state_(std::make_unique<State>(app)) {}
 Graphics::~Graphics() = default;
 void Graphics::WaitIdle() noexcept
 {
+#if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
+    {
         gl::Finish();
-    else
-        state_->app.Vulkan().GetDeviceContext().WaitIdleNoexcept();
+        return;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->app.Vulkan().GetDeviceContext().WaitIdleNoexcept();
+#endif
 }
 
 Application& Graphics::GetApplication() const
@@ -40,6 +48,7 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
     const auto x = edge(origin.x()), y = edge(origin.y());
     const auto w = static_cast<u32>(edge(origin.x() + extent.x()) - x);
     const auto h = static_cast<u32>(edge(origin.y() + extent.y()) - y);
+#if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
     {
         const auto height = static_cast<i32>(app.GetWindow().GetHeight());
@@ -48,15 +57,14 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
         gl::ViewportIndexedf(0, origin.x(), gl_y, extent.x(), extent.y());
         gl::Enable(GL_SCISSOR_TEST);
         gl::Scissor(x, bottom, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+        return;
     }
-    else
-    {
-        auto cmd = app.Vulkan().GetCurrentCommandBuffer();
-        cmd.setViewport(
-            0,
-            std::array{vk::Viewport{origin.x(), origin.y() + extent.y(), extent.x(), -extent.y(), 0, 1}});
-        cmd.setScissor(0, std::array{vk::Rect2D{{x, y}, {w, h}}});
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    auto cmd = app.Vulkan().GetCurrentCommandBuffer();
+    cmd.setViewport(0, std::array{vk::Viewport{origin.x(), origin.y() + extent.y(), extent.x(), -extent.y(), 0, 1}});
+    cmd.setScissor(0, std::array{vk::Rect2D{{x, y}, {w, h}}});
+#endif
 }
 
 void Graphics::SetTexture(u32 binding, const Texture& texture)
@@ -69,9 +77,12 @@ void Graphics::SetTexture(u32 binding, const Texture& texture)
     if (slot != texture.state_)
     {
         slot = texture.state_;
+#if KLVK_ENABLE_VULKAN
         p.group.reset();
+#endif
     }
 }
+#if KLVK_ENABLE_VULKAN
 void SetVulkanVertexBuffer(Graphics& gpu, u32 binding, vk::Buffer handle)
 {
     auto& app = gpu.GetApplication();
@@ -81,6 +92,7 @@ void SetVulkanVertexBuffer(Graphics& gpu, u32 binding, vk::Buffer handle)
         std::array{handle},
         std::array<vk::DeviceSize, 1>{});
 }
+#endif
 void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
 {
     if (!buffer.state_ || buffer.state_->owner != &state_->app || buffer.state_->usage == BufferUsage::Index)
@@ -90,14 +102,16 @@ void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
     auto it = std::ranges::find(p.desc.bindings, binding, &VertexBinding::binding);
     if (it == p.desc.bindings.end()) throw std::invalid_argument("Unknown vertex buffer binding");
     state_->app.RetainForFrame(buffer.state_);
+#if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
     {
         gl::VertexArrayVertexBuffer(p.vao, binding, buffer.state_->name, 0, static_cast<GLsizei>(it->stride));
+        return;
     }
-    else
-    {
-        SetVulkanVertexBuffer(*this, binding, buffer.state_->buffer.GetHandle());
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    SetVulkanVertexBuffer(*this, binding, buffer.state_->buffer.GetHandle());
+#endif
 }
 void Graphics::SetIndexBuffer(const Buffer& buffer)
 {
@@ -105,19 +119,22 @@ void Graphics::SetIndexBuffer(const Buffer& buffer)
         throw std::invalid_argument("Invalid index buffer");
     if (!state_->pipeline) throw std::logic_error("Set pipeline before index buffer");
     state_->app.RetainForFrame(buffer.state_);
+#if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
     {
         gl::VertexArrayElementBuffer(state_->pipeline->vao, buffer.state_->name);
+        return;
     }
-    else
-    {
-        state_->app.Vulkan().GetCurrentCommandBuffer().bindIndexBuffer(
-            buffer.state_->buffer.GetHandle(),
-            0,
-            vk::IndexType::eUint32);
-    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->app.Vulkan().GetCurrentCommandBuffer().bindIndexBuffer(
+        buffer.state_->buffer.GetHandle(),
+        0,
+        vk::IndexType::eUint32);
+#endif
 }
 
+#if KLVK_ENABLE_VULKAN
 std::shared_ptr<DescriptorSets> Pipeline::State::ResolveGroup()
 {
     for (const auto& cached : groups)
@@ -134,6 +151,7 @@ std::shared_ptr<DescriptorSets> Pipeline::State::ResolveGroup()
     entry.descriptors = sets;
     return sets;
 }
+#endif
 
 void Graphics::State::PrepareDraw()
 {
@@ -144,14 +162,19 @@ void Graphics::State::PrepareDraw()
     {
         auto& t = p.textures[i];
         if (!t || t == target) throw std::logic_error("Missing texture or render target feedback");
+#if KLVK_ENABLE_OPENGL
         if (app.IsOpenGL())
         {
             gl::BindTextureUnit(i, t->name);
             gl::BindSampler(i, 0);
+            continue;
         }
-        else
-            app.RetainForFrame(t);
+#endif
+#if KLVK_ENABLE_VULKAN
+        app.RetainForFrame(t);
+#endif
     }
+#if KLVK_ENABLE_VULKAN
     if (app.IsOpenGL()) return;
     if (p.desc.textures > 1)
     {
@@ -165,24 +188,33 @@ void Graphics::State::PrepareDraw()
         0,
         std::array{descriptor},
         {});
+#endif
 }
 void Graphics::Draw(u32 vertices, u32 instances, u32 first_instance)
 {
     state_->PrepareDraw();
+#if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
+    {
         gl::DrawArraysInstancedBaseInstance(
             state_->pipeline->mode,
             0,
             static_cast<GLsizei>(vertices),
             static_cast<GLsizei>(instances),
             first_instance);
-    else
-        state_->app.Vulkan().GetCurrentCommandBuffer().draw(vertices, instances, 0, first_instance);
+        return;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->app.Vulkan().GetCurrentCommandBuffer().draw(vertices, instances, 0, first_instance);
+#endif
 }
 void Graphics::DrawIndexed(u32 indices, u32 instances, u32 first_instance)
 {
     state_->PrepareDraw();
+#if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
+    {
         gl::DrawElementsInstancedBaseInstance(
             state_->pipeline->mode,
             static_cast<GLsizei>(indices),
@@ -190,8 +222,12 @@ void Graphics::DrawIndexed(u32 indices, u32 instances, u32 first_instance)
             nullptr,
             static_cast<GLsizei>(instances),
             first_instance);
-    else
-        state_->app.Vulkan().GetCurrentCommandBuffer().drawIndexed(indices, instances, 0, 0, first_instance);
+        return;
+    }
+#endif
+#if KLVK_ENABLE_VULKAN
+    state_->app.Vulkan().GetCurrentCommandBuffer().drawIndexed(indices, instances, 0, 0, first_instance);
+#endif
 }
 
 }  // namespace klvk::rhi

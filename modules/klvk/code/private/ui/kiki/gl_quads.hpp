@@ -158,8 +158,8 @@ public:
                 gl::BindSampler(0, active.sampler);
             }
             const auto& rect = batch.scissor;
-            const auto h = static_cast<GLsizei>(rect.extent.height);
-            gl::Scissor(rect.offset.x, height - rect.offset.y - h, static_cast<GLsizei>(rect.extent.width), h);
+            const auto h = static_cast<GLsizei>(rect.height);
+            gl::Scissor(rect.x, height - rect.y - h, static_cast<GLsizei>(rect.width), h);
             gl::DrawArraysInstancedBaseInstance(
                 GL_TRIANGLE_STRIP,
                 0,

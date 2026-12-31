@@ -6,15 +6,15 @@ link its `klvk` module from an executable or library. The package also contribut
 ## Requirements
 
 - A C++23 compiler, CMake, Ninja, Python 3, and [YAE](https://github.com/Sunday111/yae).
-- Linux GL and EGL development headers and the platform development libraries required to build GLFW.
+- The platform development libraries required to build GLFW. Include Linux GL and EGL development headers when building OpenGL.
 - A Vulkan 1.3 driver and loader or desktop OpenGL 4.5 Core. Offscreen OpenGL uses EGL 1.5.
   Mesa software drivers work for headless tests.
 - FFmpeg development packages exposing `libavcodec`, `libavformat`, `libavutil`, and `libswscale` through `pkg-config`.
 - Linux x86-64 for the binary Slang package currently pinned by klvk. Other hosts require a corresponding artifact in
   the Slang package.
 
-YAE fetches Vulkan headers, GLFW, FreeType, and the other source and binary package dependencies. System libraries
-remain the responsibility of the host.
+YAE fetches GLFW, FreeType and the other package dependencies. Both graphics backends are enabled by default.
+[Choose which APIs to build](rendering.md#building-a-subset-of-the-backends) to omit a backend and its headers.
 
 ## Add the package
 
