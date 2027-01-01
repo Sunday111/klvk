@@ -17,7 +17,7 @@ class Application;
 }
 namespace klvk::rhi
 {
-enum class VertexFormat
+enum class VertexFormat : std::uint8_t
 {
     Float,
     Float2,
@@ -26,7 +26,7 @@ enum class VertexFormat
     UInt,
     RGBA8
 };
-enum class Blend
+enum class Blend : std::uint8_t
 {
     Disabled,
     Straight,
@@ -34,26 +34,26 @@ enum class Blend
     Premultiplied,
     StraightReplaceAlpha
 };
-enum class Target
+enum class Target : std::uint8_t
 {
     Display,
     RGBA8,
     RGBA32Float
 };
-enum class Depth
+enum class Depth : std::uint8_t
 {
     Disabled,
     Less,
     Always
 };
-enum class StencilCompare
+enum class StencilCompare : std::uint8_t
 {
     Disabled,
     Always,
     Equal,
     NotEqual
 };
-enum class StencilOp
+enum class StencilOp : std::uint8_t
 {
     Keep,
     Zero,
@@ -73,13 +73,13 @@ struct Stencil
     uint8_t write_mask = 0xff;
     uint8_t reference = 0;
 };
-enum class BufferUsage
+enum class BufferUsage : std::uint8_t
 {
     Vertex,
     StorageVertex,
     Index
 };
-enum class Stage
+enum class Stage : std::uint8_t
 {
     Vertex,
     Fragment,
@@ -93,8 +93,8 @@ struct R8Region
 };
 struct VertexBinding
 {
-    uint32_t binding;
-    uint32_t stride;
+    uint32_t binding{};
+    uint32_t stride{};
     bool instance = false;
 };
 struct VertexAttribute
@@ -142,7 +142,7 @@ public:
     ~Buffer();
     Buffer(Buffer&&) noexcept;
     Buffer& operator=(Buffer&&) noexcept;
-    size_t Size() const noexcept;
+    [[nodiscard]] size_t Size() const noexcept;
     // Write immediately, before recording any draw that reads this storage.
     // For dynamic data keep one buffer per Application::kFramesInFlight slot,
     // selected by GetFrameInFlightIndex(). Use separate storage for additional
@@ -160,8 +160,8 @@ class Texture
 public:
     Texture();
     ~Texture();
-    edt::Vec2<uint32_t> Size() const noexcept;
-    uint64_t Id() const noexcept;
+    [[nodiscard]] edt::Vec2<uint32_t> Size() const noexcept;
+    [[nodiscard]] uint64_t Id() const noexcept;
     Texture(Texture&&) noexcept;
     Texture& operator=(Texture&&) noexcept;
 };
@@ -188,7 +188,7 @@ class Graphics
 public:
     explicit Graphics(Application&);
     ~Graphics();
-    Application& GetApplication() const;
+    [[nodiscard]] Application& GetApplication() const;
     Buffer CreateBuffer(BufferUsage, size_t bytes);
     Texture CreateRgba8(edt::Vec2<uint32_t>, std::span<const uint8_t>);
     Texture CreateR8(edt::Vec2<uint32_t>, std::span<const uint8_t>);

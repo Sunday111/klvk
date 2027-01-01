@@ -105,7 +105,9 @@ public:
             offsetof(Quad, uv_min),
             offsetof(Quad, uv_max)};
         for (GLuint i = 0; i < offsets.size(); ++i)
+        {
             gl::VertexArrayAttribFormat(vao_, i, 2, GL_FLOAT, GL_FALSE, static_cast<GLuint>(offsets[i]));
+        }
         gl::VertexArrayAttribFormat(vao_, 5, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(Quad, color));
         gl::VertexArrayAttribIFormat(vao_, 6, 1, GL_UNSIGNED_INT, offsetof(Quad, mode));
         for (GLuint i = 0; i < 7; ++i)

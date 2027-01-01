@@ -27,7 +27,7 @@ class GeometryShaderApp : public klvk::Application
 {
     static constexpr size_t kMaxObjects = 1000;
 
-    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override
     {
         klvk::rhi::Requirements requirements;
         requirements[klvk::rhi::Feature::Geometry] = true;
@@ -51,18 +51,26 @@ class GeometryShaderApp : public klvk::Application
         }
 
         for (auto& buffer : object_buffers_)
+        {
             buffer = gpu_.CreateBuffer(klvk::rhi::BufferUsage::Vertex, kMaxObjects * sizeof(Object));
+        }
         const auto shader_dir = GetShaderDir() / "points_to_quads_2d";
         pipeline_ = gpu_.CreatePipeline({
             .vertex = shader_dir / "points_to_quads_2d.vert.slang",
             .fragment = shader_dir / "points_to_quads_2d.frag.slang",
-            .bindings = {{0, sizeof(Object)}},
+            .bindings = {{.binding = 0, .stride = sizeof(Object)}},
             .attributes =
-                {{0, 0, klvk::rhi::VertexFormat::Float4, 0},
-                 {1, 0, klvk::rhi::VertexFormat::Float4, 16},
-                 {2, 0, klvk::rhi::VertexFormat::Float4, 32},
-                 {3, 0, klvk::rhi::VertexFormat::RGBA8, offsetof(Object, color)},
-                 {4, 0, klvk::rhi::VertexFormat::UInt, offsetof(Object, type)}},
+                {{.location = 0, .binding = 0, .format = klvk::rhi::VertexFormat::Float4, .offset = 0},
+                 {.location = 1, .binding = 0, .format = klvk::rhi::VertexFormat::Float4, .offset = 16},
+                 {.location = 2, .binding = 0, .format = klvk::rhi::VertexFormat::Float4, .offset = 32},
+                 {.location = 3,
+                  .binding = 0,
+                  .format = klvk::rhi::VertexFormat::RGBA8,
+                  .offset = offsetof(Object, color)},
+                 {.location = 4,
+                  .binding = 0,
+                  .format = klvk::rhi::VertexFormat::UInt,
+                  .offset = offsetof(Object, type)}},
             .constant_bytes = sizeof(float),
             .blend = klvk::rhi::Blend::Straight,
             .topology = klvk::rhi::Topology::PointList,

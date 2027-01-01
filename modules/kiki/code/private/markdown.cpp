@@ -4,10 +4,10 @@
 
 namespace kiki
 {
-MarkdownTree BuildMarkdown(Container& parent, MarkdownDocument document, RichText::LinkHandler on_link)
+MarkdownTree BuildMarkdown(Container& parent, MarkdownDocument document, const RichText::LinkHandler& on_link)
 {
     auto& tree = parent.GetTree();
-    MarkdownTree result{parent.Add<Column>(style::BlockGap), {}};
+    MarkdownTree result{.root = parent.Add<Column>(style::BlockGap), .blocks = {}};
     try
     {
         auto& column = tree.Get(result.root);

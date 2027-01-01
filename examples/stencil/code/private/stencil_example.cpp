@@ -34,7 +34,7 @@ constexpr u32 kEvenOddWriteMask = 0x01;
 // wound twice, so it is inside under the non-zero rule and a hole under even-odd.
 class StencilApp : public klvk::Application
 {
-    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override
     {
         klvk::rhi::Requirements requirements;
         requirements[klvk::rhi::Feature::Stencil] = true;

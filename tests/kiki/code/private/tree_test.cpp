@@ -149,13 +149,13 @@ void TestValues()
     constexpr auto max = std::numeric_limits<uint64_t>::max();
     bool notified = false;
     number.OnEdit([&](const auto&) { notified = true; });
-    number.SetRange({max - 4, max});
+    number.SetRange({.min = max - 4, .max = max});
     number.SetValue(max - 1);
     Check(number.Value() == max - 1 && !notified, "Programmatic edit lost precision or generated an event");
     bool invalid = false;
     try
     {
-        number.SetRange({10, 1});
+        number.SetRange({.min = 10, .max = 1});
     }
     catch (const std::invalid_argument&)
     {

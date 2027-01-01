@@ -349,7 +349,9 @@ void Window::OnFocusLost()
     keys_.reset();
     mouse_buttons_.reset();
     if (input_mode_ && impl_->window && platform_input_enabled_)
+    {
         glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    }
     input_mode_ = false;
     app_->GetUi().LoseFocus();
     app_->GetEventManager().Emit(events::OnFocusLost{});
@@ -374,7 +376,9 @@ void Window::OnMouseButton(MouseButton button, InputAction action)
     {
         if (app_->GetUi().WantsMouse()) return;
         if (impl_->window && platform_input_enabled_)
+        {
             glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        }
         input_mode_ = true;
     }
     else

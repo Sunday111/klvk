@@ -51,13 +51,15 @@ DockSpace::DockSpace(std::string_view id)
     }
 }
 
-void DockSpace::Register(std::string title, Dock home)
+void DockSpace::Register(const std::string& title, Dock home)
 {
     if (drawing) throw std::logic_error("Cannot register a panel during drawing");
     if (Index(home) >= docks.size()) throw std::invalid_argument("A panel needs a dock to return to");
     if (title.empty() || title.contains('#') || std::ranges::find(panels, title, &Panel::name) != panels.end())
+    {
         throw std::invalid_argument("Provide a unique panel title without #");
-    panels.push_back({title, title + prefix + "float/" + title, home, home});
+    }
+    panels.push_back({.name = title, .window = title + prefix + "float/" + title, .side = home, .home = home});
 }
 
 void DockSpace::Reset()
@@ -67,7 +69,7 @@ void DockSpace::Reset()
     {
         p.side = p.home;
         p.place = true;
-        p.floating = {{40, 80}, {295, 320}};
+        p.floating = {.position = {40, 80}, .size = {295, 320}};
     }
     fractions = defaults;
     selected = {};
@@ -84,7 +86,9 @@ bool DockSpace::LoadLayout(std::string_view text)
     if (!(in >> version) || version != "layout1") return false;
     auto ratios = defaults;
     for (auto& value : ratios)
+    {
         if (!(in >> value) || !std::isfinite(value) || value < .13f || value > .39f) return false;
+    }
     auto saved = panels;
     for (auto& panel : saved)
     {
@@ -94,24 +98,28 @@ bool DockSpace::LoadLayout(std::string_view text)
     std::vector<bool> seen(saved.size());
     std::array<size_t, 3> active{};
     std::string name, slot;
-    bool current;
+    bool current = false;
     Rect frame;
     while (!(in >> std::ws).eof())
     {
         if (!(in >> std::quoted(name) >> slot >> current >> frame.position.x() >> frame.position.y() >>
               frame.size.x() >> frame.size.y()))
+        {
             return false;
+        }
         auto side = std::ranges::find(names, slot);
         if (side == names.end()) return false;
         for (size_t i = 0; i < 2; ++i)
+        {
             if (!std::isfinite(frame.position[i]) || !std::isfinite(frame.size[i]) || frame.size[i] <= 0) return false;
+        }
         auto it = std::ranges::find(saved, name, &Panel::name);
         if (it == saved.end()) continue;
         const auto index = static_cast<size_t>(it - saved.begin());
         if (seen[index]) return false;
         seen[index] = true;
         it->floating = frame;
-        size_t id = static_cast<size_t>(side - names.begin());
+        auto id = static_cast<size_t>(side - names.begin());
         it->side = id == docks.size() ? Dock::Floating : docks[id];
         if (current && id < docks.size()) active[id] = index;
     }
@@ -208,7 +216,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         if (active) theme.Set(style::Field, ui.Get(style::Accent));
         auto local = ui.WithStyle(theme);
         bool click = ui.Button(name);
-        if (ui.Pressed(id)) drag = Drag{i, ui.MousePosition()};
+        if (ui.Pressed(id)) drag = Drag{.index = i, .start = ui.MousePosition()};
         if (drag && drag->index == i && ui.Released(id)) dropped = true;
         return click;
     };
@@ -252,7 +260,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         if (p.floating.position != ui.WindowPosition() || p.floating.size != ui.WindowSize())
         {
             changed = true;
-            p.floating = {ui.WindowPosition(), ui.WindowSize()};
+            p.floating = {.position = ui.WindowPosition(), .size = ui.WindowSize()};
         }
         if (expanded)
         {
@@ -260,7 +268,9 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             contents(p.name);
         }
         else
+        {
             ui.EndWindow();
+        }
         if (!open)
         {
             p.side = p.home;
@@ -277,15 +287,23 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         {
             Dock target = Dock::Floating;
             for (auto side : docks)
+            {
                 if (regions[Index(side)].Contains(mouse)) target = side;
+            }
             if (view.Contains(mouse))
             {
                 if (mouse.y() > view.position.y() + view.size.y() * .8f)
+                {
                     target = Dock::Bottom;
+                }
                 else if (mouse.x() < view.position.x() + view.size.x() * .2f)
+                {
                     target = Dock::Left;
+                }
                 else if (mouse.x() > view.position.x() + view.size.x() * .8f)
+                {
                     target = Dock::Right;
+                }
             }
             ui.Overlay(std::string("Dock   /   ") + names[Index(target)]);
             if (dropped)
@@ -293,7 +311,9 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
                 auto& panel = panels[drag->index];
                 panel.side = target;
                 if (target != Dock::Floating)
+                {
                     selected[Index(target)] = drag->index;
+                }
                 else
                 {
                     panel.floating.position = mouse;

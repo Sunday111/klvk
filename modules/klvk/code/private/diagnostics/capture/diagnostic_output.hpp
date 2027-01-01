@@ -34,9 +34,9 @@ struct Naming
     }
 };
 
-inline constexpr Naming kScreenshot{"screenshot", ".png"};
-inline constexpr Naming kRecording{"record", ".json"};
-inline constexpr Naming kVideo{"replay", ".mp4"};
+inline constexpr Naming kScreenshot{.prefix = "screenshot", .extension = ".png"};
+inline constexpr Naming kRecording{.prefix = "record", .extension = ".json"};
+inline constexpr Naming kVideo{.prefix = "replay", .extension = ".mp4"};
 
 [[nodiscard]] inline std::filesystem::path TemporaryPath(std::filesystem::path path)
 {

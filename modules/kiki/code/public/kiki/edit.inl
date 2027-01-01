@@ -22,9 +22,11 @@ void StartEdit(uint64_t id, std::string_view text, bool typing);
 void EditString(EditorState& state, Rect bounds, bool started);
 Rect DrawEditBackground(uint64_t id, Rect bounds, std::string_view label, float fraction);
 void DrawBuffer(EditorState& state, Rect bounds, bool valid);
-static long double SliderPosition(long double input, long double low, long double high, bool logarithmic, bool inverse);
+using SliderScalar = long double;  // NOLINT(google-runtime-float): preserve wide integer slider precision.
+static SliderScalar
+SliderPosition(SliderScalar input, SliderScalar low, SliderScalar high, bool logarithmic, bool inverse);
 
-enum class NumericMode
+enum class NumericMode : std::uint8_t
 {
     Input,
     Slider,
@@ -35,9 +37,9 @@ template <typename T>
 EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T high, double speed, bool logarithmic)
 {
     if (high < low) std::swap(low, high);
-    const long double minimum = static_cast<long double>(low);
-    const long double maximum = static_cast<long double>(high);
-    const long double rate = static_cast<long double>(speed);
+    const auto minimum = static_cast<SliderScalar>(low);
+    const auto maximum = static_cast<SliderScalar>(high);
+    const auto rate = static_cast<SliderScalar>(speed);
     const uint64_t id = Id(label);
     const Rect bounds = Item(label);
     Interact(id, bounds);
@@ -46,7 +48,7 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
     const bool enter = KeyPressed(Key::Enter) || KeyPressed(Key::KeypadEnter);
     const bool wants_text = mode == NumericMode::Input || ctrl || MouseDoubleClicked(ButtonId::Left) || enter;
     EditResult<T> result{value};
-    std::array<char, 96> buffer;
+    std::array<char, 96> buffer{};
     auto format = [&buffer](T current)
     {
         const auto converted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), current);
@@ -60,11 +62,11 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
         if constexpr (std::floating_point<T>) return std::isfinite(parsed);
         return true;
     };
-    auto convert = [low, high](long double x) -> T
+    auto convert = [low, high](SliderScalar x) -> T
     {
         if constexpr (std::integral<T>) x = std::round(x);
-        if (!(x > static_cast<long double>(low))) return low;
-        if (x >= static_cast<long double>(high)) return high;
+        if (!(x > static_cast<SliderScalar>(low))) return low;
+        if (x >= static_cast<SliderScalar>(high)) return high;
         return static_cast<T>(x);
     };
     if (editor_.id != id &&
@@ -86,15 +88,15 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
         {
             if (mode == NumericMode::Slider)
             {
-                long double t = static_cast<long double>(
+                SliderScalar t = static_cast<SliderScalar>(
                     (MousePosition().x() - bounds.position.x()) / std::max(bounds.size.x(), 1.f));
                 result.value = convert(SliderPosition(t, minimum, maximum, logarithmic, true));
             }
             else
             {
                 result.value = convert(
-                    static_cast<long double>(start) +
-                    static_cast<long double>(MousePosition().x() - state->start_x) * rate);
+                    static_cast<SliderScalar>(start) +
+                    static_cast<SliderScalar>(MousePosition().x() - state->start_x) * rate);
             }
             result.committed = Released(id) || !Held(id);
         }
@@ -103,19 +105,19 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
     else if (arrows)
     {
         const int direction = KeyPressed(Key::RightArrow) ? 1 : -1;
-        long double step = rate;
+        SliderScalar step = rate;
         if (mode == NumericMode::Slider)
         {
             step = (maximum - minimum) / 100;
             if constexpr (std::integral<T>) step = 1;
         }
-        result.value = convert(static_cast<long double>(value) + step * direction);
+        result.value = convert(static_cast<SliderScalar>(value) + step * direction);
         result.began = result.committed = true;
     }
     float fraction =
         mode == NumericMode::Slider
             ? static_cast<float>(
-                  SliderPosition(static_cast<long double>(result.value), minimum, maximum, logarithmic, false))
+                  SliderPosition(static_cast<SliderScalar>(result.value), minimum, maximum, logarithmic, false))
             : 0.f;
     Rect field = DrawEditBackground(id, bounds, label, fraction);
     if (typing && !result.cancelled)
@@ -137,9 +139,13 @@ EditResult<T> Number(std::string_view label, T value, NumericMode mode, T low, T
         if (typing && Focused(id)) Focus(0);
     }
     if (typing && state->id)
+    {
         DrawBuffer(*state, field, valid);
+    }
     else
+    {
         Label(field, format(result.value), Get(style::Text));
+    }
     result.changed = (result.value < value || result.value > value);
     return result;
 }

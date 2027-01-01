@@ -220,7 +220,9 @@ public:
     void SetRange(Range range)
     {
         if (!(range.min < range.max) || !std::isfinite(range.min) || !std::isfinite(range.max))
+        {
             throw std::invalid_argument("Invalid slider range");
+        }
         range_ = range;
         SetValue(this->Value());
     }
@@ -284,7 +286,7 @@ public:
         return const_cast<T*>(std::as_const(*this).Find(h));
     }
     template <class T>
-    const T& Get(Handle<T> h) const
+    [[nodiscard]] const T& Get(Handle<T> h) const
     {
         if (auto* p = Find(h)) return *p;
         throw std::out_of_range("Stale or foreign widget handle");

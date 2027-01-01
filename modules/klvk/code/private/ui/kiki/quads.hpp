@@ -10,7 +10,7 @@ namespace klvk::kiki_detail
 {
 using edt::Vec2f;
 
-enum class Mode : u32
+enum class Mode : u32  // NOLINT(performance-enum-size): matches the GPU vertex attribute.
 {
     Solid,
     Glyph,

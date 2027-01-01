@@ -66,8 +66,8 @@ void TestDockSpace()
         {
             ui.Text(name == "Assets" ? "Files" : "Entries");
         };
-        first.Draw(ui, {{}, {400, 600}}, draw);
-        second.Draw(ui, {{400, 0}, {400, 600}}, draw);
+        first.Draw(ui, {.position = {}, .size = {400, 600}}, draw);
+        second.Draw(ui, {.position = {400, 0}, .size = {400, 600}}, draw);
         return ui.EndFrame();
     };
     ui.BeginFrame({800, 600}, 1.f / 60.f);
@@ -75,7 +75,10 @@ void TestDockSpace()
     bool rejected = false;
     try
     {
-        first.Draw(ui, {{}, {400, 600}}, [&](std::string_view) { first.Register("New", kiki::Dock::Left); });
+        first.Draw(
+            ui,
+            {.position = {}, .size = {400, 600}},
+            [&](std::string_view) { first.Register("New", kiki::Dock::Left); });
     }
     catch (const std::logic_error&)
     {
@@ -178,7 +181,7 @@ void TestWindowLayers()
         {
             ui.BeginWindow(name, {.position = {x, 0}, .size = {300, 300}, .fixed = fixed});
             auto id = ui.Id("content");
-            ui.Interact(id, {{x, 40}, {300, 200}});
+            ui.Interact(id, {.position = {x, 40}, .size = {300, 200}});
             if (ui.Pressed(id)) pressed = name;
             ui.EndWindow();
         };
@@ -189,7 +192,9 @@ void TestWindowLayers()
         auto& list = ui.EndFrame();
         std::string titles;
         for (auto& draw : list)
+        {
             if (draw.text == "Front" || draw.text == "Other" || draw.text == "Dock") titles += draw.text;
+        }
         return titles;
     };
     auto click = [&](float x, std::string_view expected)
@@ -214,7 +219,9 @@ void TestWindowLayers()
     ui.EndWindow();
     std::string last;
     for (auto& draw : ui.EndFrame())
+    {
         if (!draw.text.empty()) last = draw.text;
+    }
     Check(last == "Modal", "new floating window covered modal");
 }
 
@@ -535,9 +542,13 @@ void TestDrag(bool commit)
     scene.Frame(draw);
     Check(value == std::numeric_limits<Value>::max() && ui.WantsMouse(), "drag lost capture or overflowed");
     if (commit)
+    {
         ui.Mouse(ButtonId::Left, false);
+    }
     else
+    {
         ui.Keyboard(Key::Escape, true);
+    }
     scene.Frame(draw);
     Check(result.committed == commit && result.cancelled != commit, "wrong final edit phase");
     Check(value == (commit ? std::numeric_limits<Value>::max() : start), "incorrect value after drag");

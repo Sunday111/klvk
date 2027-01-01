@@ -47,8 +47,8 @@ class CubeApp : public klvk::Application
         pipeline_ = gpu_.CreatePipeline({
             .vertex = shader_dir / "just_color_3d.vert.slang",
             .fragment = shader_dir / "just_color_3d.frag.slang",
-            .bindings = {{0, sizeof(edt::Vec3f)}},
-            .attributes = {{0, 0, klvk::rhi::VertexFormat::Float3, 0}},
+            .bindings = {{.binding = 0, .stride = sizeof(edt::Vec3f)}},
+            .attributes = {{.location = 0, .binding = 0, .format = klvk::rhi::VertexFormat::Float3, .offset = 0}},
             .constant_bytes = sizeof(PushConstants),
             .topology = mesh.topology,
             .cull_clockwise = true,

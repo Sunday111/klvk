@@ -59,7 +59,8 @@ void RichText::Layout(Context& ui, float width)
     if (!format_.marker.empty())
     {
         float w = ui.Measure(format_.marker).x();
-        fragments_.push_back({format_.marker, nullptr, {{left, y}, {w, height}}});
+        fragments_.push_back(
+            {.text = format_.marker, .run = nullptr, .bounds = {.position = {left, y}, .size = {w, height}}});
         left += w + ui.Pixels(style::MarkerGap);
     }
     const float right = std::max(left, width - pad);
@@ -111,7 +112,9 @@ void RichText::Layout(Context& ui, float width)
                         extent = break_width;
                     }
                     else if (x > left)
+                    {
                         bytes = 0;
+                    }
                     else if (!bytes)
                     {
                         bytes = length;
@@ -125,7 +128,10 @@ void RichText::Layout(Context& ui, float width)
             if (bytes)
             {
                 x += gap;
-                fragments_.push_back({text.substr(0, bytes), &run, {{x, y}, {extent, height}}});
+                fragments_.push_back(
+                    {.text = text.substr(0, bytes),
+                     .run = &run,
+                     .bounds = {.position = {x, y}, .size = {extent, height}}});
                 x += extent;
                 text.remove_prefix(bytes);
             }
@@ -149,9 +155,13 @@ void RichText::Paint(Context& ui)
     if (reflow_ || !std::equal_to<float>{}(width, size_.x()))
     {
         if (width > 0)
+        {
             Layout(ui, width);
+        }
         else
+        {
             size_ = {};
+        }
         reflow_ = false;
         UpdatePreferredSize(size_);
     }
@@ -159,7 +169,11 @@ void RichText::Paint(Context& ui)
     if (width <= 0 || slot.position.y() > ui.Size().y() || slot.position.y() + slot.size.y() < 0) return;
     if (format_.preformatted) ui.Fill(slot, ui.Get(style::Bar));
     if (format_.quote)
-        ui.Fill({slot.position, {ui.Pixels(style::QuoteThickness), slot.size.y()}}, ui.Get(style::QuoteBar));
+    {
+        ui.Fill(
+            {.position = slot.position, .size = {ui.Pixels(style::QuoteThickness), slot.size.y()}},
+            ui.Get(style::QuoteBar));
+    }
     const float thickness = ui.Pixels(style::DecorationThickness);
     View activated;
     const TextRun* link = nullptr;
@@ -185,7 +199,7 @@ void RichText::Paint(Context& ui)
             break;
         case TextStyle::Strike:
             color = ui.Get(style::Strike);
-            ui.Fill({r.position + Vec2f{0, r.size.y() * .54f}, {r.size.x(), thickness}}, color);
+            ui.Fill({.position = r.position + Vec2f{0, r.size.y() * .54f}, .size = {r.size.x(), thickness}}, color);
             break;
         case TextStyle::Code:
             color = ui.Get(style::Code);
@@ -213,7 +227,7 @@ void RichText::Paint(Context& ui)
                 }
                 if (highlight) color = ui.Get(style::LinkHover);
             }
-            ui.Fill({r.position + Vec2f{0, r.size.y() * .92f}, {r.size.x(), thickness}}, color);
+            ui.Fill({.position = r.position + Vec2f{0, r.size.y() * .92f}, .size = {r.size.x(), thickness}}, color);
             break;
         }
         ui.DrawText(r, fragment.text, color);

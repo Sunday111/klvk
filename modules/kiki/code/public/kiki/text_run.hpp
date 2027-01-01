@@ -1,10 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace kiki
 {
-enum class TextStyle
+enum class TextStyle : std::uint8_t
 {
     Plain,
     Strong,

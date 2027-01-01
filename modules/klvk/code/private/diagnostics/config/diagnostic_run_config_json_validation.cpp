@@ -78,7 +78,9 @@ void RunConfigJson::ValidateCombination(const RunConfig& config)
     }
 
     if (config.checkpoints)
+    {
         ErrorHandling::Ensure(config.framebuffer_size.has_value(), "Checkpoints require an explicit size");
+    }
     if (!config.captures.empty() || config.video || config.checkpoints)
     {
         constexpr u64 maximum_readback_bytes = u64{1} << 30;

@@ -158,7 +158,9 @@ void ApplyVideo(const clip::Result& options, RunConfig& config, const std::files
                 diagnostic_output::kVideo.Generate(file ? (directory / *file).parent_path() : directory);
         }
         else
+        {
             config.video->path = *path;
+        }
         ErrorHandling::Ensure(config.video->path.extension() == ".mp4", "--video requires a .mp4 path");
         config.presentation = Presentation::Offscreen;
     }
@@ -171,13 +173,17 @@ void ApplyVideo(const clip::Result& options, RunConfig& config, const std::files
     }
     auto& video = *config.video;
     if (codec)
+    {
         video.encoding = JsonReader{nlohmann::json(*codec), "--codec"}.EnumValue(
             RunConfigJson::kEncodingNames,
             RunConfigJson::kEncodingExpectation);
+    }
     if (device)
+    {
         video.encoding_device = JsonReader{nlohmann::json(*device), "--device"}.EnumValue(
             RunConfigJson::kEncodingDeviceNames,
             RunConfigJson::kEncodingDeviceExpectation);
+    }
     if (compression)
     {
         video.compression_level =
@@ -297,7 +303,9 @@ RunArguments ParseRunArguments(
     if (recording)
     {
         if (const auto output = options.Get("FILE"))
+        {
             result.input_record_path = (executable_directory / *output).lexically_normal();
+        }
         else
         {
             result.input_record_path = diagnostic_output::kRecording.Generate(executable_directory);
@@ -324,10 +332,14 @@ RunArguments ParseRunArguments(
         config.presentation = config.video ? Presentation::Offscreen : Presentation::Visible;
     }
     else
+    {
         ApplyTimingAndSize(options, config, recording);
+    }
     if (!recording) ApplyOutput(options, result, executable_directory);
     if (config.video && !device_specified && config.video->encoding != VideoEncoding::Mpeg4)
+    {
         config.video->encoding_device = default_video_device;
+    }
     if (auto presentation = options.Get("--presentation"))
     {
         config.presentation = JsonReader{nlohmann::json(*presentation), "--presentation"}.EnumValue(
@@ -354,7 +366,9 @@ RunArguments ParseRunArguments(
             !config.video || config.video->path != *path,
             "--write-checkpoints conflicts with video output");
         for (const auto& capture : config.captures)
+        {
             ErrorHandling::Ensure(capture.path != *path, "--write-checkpoints conflicts with capture output");
+        }
     }
     return result;
 }

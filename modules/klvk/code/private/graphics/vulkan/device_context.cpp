@@ -68,10 +68,11 @@ rhi::FormatSupport QueryFormat(vk::PhysicalDevice device, vk::Format format, boo
     const auto features = device.getFormatProperties(format).optimalTilingFeatures;
     using Flags = vk::FormatFeatureFlagBits;
     rhi::FormatSupport result;
-    result.sampled = bool(features & Flags::eSampledImage);
-    result.attachment = bool(features & (depth ? Flags::eDepthStencilAttachment : Flags::eColorAttachment));
-    result.blend = bool(features & Flags::eColorAttachmentBlend);
-    result.readback = bool(features & Flags::eTransferSrc);
+    result.sampled = static_cast<bool>(features & Flags::eSampledImage);
+    result.attachment =
+        static_cast<bool>(features & (depth ? Flags::eDepthStencilAttachment : Flags::eColorAttachment));
+    result.blend = static_cast<bool>(features & Flags::eColorAttachmentBlend);
+    result.readback = static_cast<bool>(features & Flags::eTransferSrc);
     if (result.attachment)
     {
         const auto usage =
@@ -141,7 +142,9 @@ QueryCapabilities(vk::PhysicalDevice device, vk::QueueFlags queue_flags, const v
     caps[Format::RGBA32Float] = QueryFormat(device, vk::Format::eR32G32B32A32Sfloat);
     caps[Format::DepthStencil] = QueryFormat(device, vk::Format::eD32SfloatS8Uint, true);
     if (!caps[Format::DepthStencil].attachment)
+    {
         caps[Format::DepthStencil] = QueryFormat(device, vk::Format::eD24UnormS8Uint, true);
+    }
     caps[Format::Depth] = caps[Format::DepthStencil].attachment ? caps[Format::DepthStencil]
                                                                 : QueryFormat(device, vk::Format::eD32Sfloat, true);
 
@@ -149,7 +152,7 @@ QueryCapabilities(vk::PhysicalDevice device, vk::QueueFlags queue_flags, const v
     caps[Feature::Depth] = caps[Format::Depth].attachment;
     caps[Feature::Stencil] = caps[Format::DepthStencil].attachment;
     caps[Feature::Wireframe] = features.fillModeNonSolid;
-    caps[Feature::Compute] = bool(queue_flags & vk::QueueFlagBits::eCompute);
+    caps[Feature::Compute] = static_cast<bool>(queue_flags & vk::QueueFlagBits::eCompute);
     caps[Feature::Geometry] = features.geometryShader;
     caps[Feature::LargePoints] = features.largePoints && limits.pointSizeRange[1] >= 15.f;
     caps[Feature::Tessellation] = features.tessellationShader;
@@ -336,7 +339,7 @@ void DeviceContext::PickPhysicalDevice(const Settings& settings)
             continue;
         }
 
-        adapters.push_back({device, *graphics_family});
+        adapters.push_back({.device = device, .graphics_family = *graphics_family});
         candidates.push_back(std::move(capabilities));
     }
 
@@ -356,8 +359,10 @@ void DeviceContext::PickPhysicalDevice(const Settings& settings)
 
     // Policy rejections are an expected step of automatic backend selection.
     if (!physical_device_ && !rejected.empty())
+    {
         throw std::runtime_error(
             "No Vulkan adapter matched the requested graphics configuration. Rejected devices: " + rejected);
+    }
     if (presentation_enabled_)
     {
         ErrorHandling::Ensure(

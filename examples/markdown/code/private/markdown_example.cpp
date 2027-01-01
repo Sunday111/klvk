@@ -67,9 +67,9 @@ class MarkdownEditor final : public klvk::Application
         auto& row = tree.Get(source.Add<kiki::Row>());
         home_ = row.Add<kiki::Button>("Field guide");
         launch_ = row.Add<kiki::Button>("Checklist");
-        selected_.Set(kiki::style::Field, {24, 95, 114})
-            .Set(kiki::style::Text, {243, 255, 255})
-            .Set(kiki::style::Hover, {27, 114, 137});
+        selected_.Set(kiki::style::Field, {.r = 24, .g = 95, .b = 114})
+            .Set(kiki::style::Text, {.r = 243, .g = 255, .b = 255})
+            .Set(kiki::style::Hover, {.r = 27, .g = 114, .b = 137});
         tree.Get(home_).SetStyleOverride(selected_);
         tree.Get(home_).OnClick([this] { SwitchPage(false); });
         tree.Get(launch_).OnClick([this] { SwitchPage(true); });

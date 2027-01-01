@@ -67,8 +67,6 @@ struct Application::State
     rhi::RenderingSettings settings_;
     rhi::DeviceCapabilities capabilities_;
     rhi::Resolution resolution_;
-    bool probe_ = false;
-    bool configured_ = false;
 #if KLVK_ENABLE_VULKAN
     std::unique_ptr<DeviceContext> device_context_;
     std::unique_ptr<RenderTarget> render_target_;
@@ -88,6 +86,9 @@ struct Application::State
 #if KLVK_ENABLE_VULKAN
     u32 image_index_ = 0;
 #endif
+    bool probe_ = false;
+    bool configured_ = false;
+    bool generated_input_record_path_ = false;
     bool frame_active_ = false;
     bool depth_buffer_enabled_ = false;
     bool stencil_buffer_enabled_ = false;
@@ -102,7 +103,6 @@ struct Application::State
     std::optional<RunConfig> run_config_;
     std::unique_ptr<DiagnosticRunner> diagnostic_runner_;
     std::optional<std::filesystem::path> input_record_path_;
-    bool generated_input_record_path_ = false;
     std::optional<std::filesystem::path> write_checkpoints_path_;
     std::unique_ptr<DiagnosticInputRecorder> input_recorder_;
     std::unique_ptr<PerfRecorder> perf_recorder_;
@@ -468,11 +468,15 @@ void Application::Initialize()
     using enum rhi::Backend;
     const auto preference = requested == Auto ? required : requested;
     if (preference != Auto && !rhi::IsBackendBuilt(preference))
+    {
         throw std::runtime_error(
             preference == Vulkan ? "klvk was built without Vulkan support" : "klvk was built without OpenGL support");
+    }
     if (required != Auto && requested != Auto && required != requested)
+    {
         throw std::runtime_error(
             fmt::format("Application requires {}, requested {}", rhi::Name(required), rhi::Name(requested)));
+    }
     if (!state_->offscreen_) state_->glfw_.Initialize();
     std::string failures;
     auto attempt = [&](rhi::Backend api, bool hardware_only)
@@ -529,7 +533,9 @@ void Application::Initialize()
             [&]
             {
                 if (std::filesystem::exists(*state_->layout_path_))
+                {
                     state_->ui_.LoadSettings(Filesystem::ReadTextFile(*state_->layout_path_));
+                }
             });
     }
 
@@ -679,11 +685,17 @@ void Application::RunWithArguments(RunArguments arguments)
     try
     {
         if (arguments.safe_graphics)
+        {
             SetRenderingSettings({});
+        }
         else if (state_->run_config_ && state_->run_config_->rendering)
+        {
             SetRenderingSettings(*state_->run_config_->rendering);
+        }
         else if (arguments.rendering_path)
+        {
             SetRenderingSettings(rhi::LoadSettings(*arguments.rendering_path));
+        }
         else if (!state_->configured_)
         {
             const auto executable = os::GetExecutablePath();
@@ -705,7 +717,9 @@ void Application::RunWithArguments(RunArguments arguments)
     catch (const std::exception& error)
     {
         if (arguments.graphics_json)
+        {
             fmt::println("{}", nlohmann::json{{"version", 1}, {"accepted", false}, {"error", error.what()}}.dump());
+        }
         throw;
     }
     state_->input_record_path_ = std::move(arguments.input_record_path);
@@ -939,7 +953,9 @@ void Application::PostTick()
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
     if (state_->diagnostic_window_ && !state_->embedded_diagnostics_)
+    {
         state_->diagnostic_window_->Draw(state_->ui_, state_->replaying_);
+    }
     if (state_->replaying_ && state_->run_config_->presentation == Presentation::Visible)
     {
         state_->ui_.Overlay("REPLAY - Esc to stop");
@@ -955,7 +971,9 @@ void Application::PostTick()
         state_->ui_renderer_->Upload(drawings);
         state_->ui_renderer_->Render();
         if (state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(true))
+        {
             state_->diagnostic_runner_->RecordRgba(true, size, state_->gl_->Readback());
+        }
         state_->gl_->EndFrame();
         state_->frame_active_ = false;
     }

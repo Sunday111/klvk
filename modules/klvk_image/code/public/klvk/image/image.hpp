@@ -1,12 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "edt/math/matrix.hpp"
 
 namespace klvk
 {
-enum class PixelFormat
+enum class PixelFormat : std::uint8_t
 {
     R8,
     RG8,

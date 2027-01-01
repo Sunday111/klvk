@@ -130,7 +130,9 @@ void Window::Paint(Context& ui)
 Grid::Grid(std::vector<float> column_weights) : weights_(std::move(column_weights))
 {
     if (weights_.empty() || std::ranges::any_of(weights_, [](float w) { return !(w > 0.f) || !std::isfinite(w); }))
+    {
         throw std::invalid_argument("Grid columns require positive finite weights");
+    }
 }
 Vec2f Grid::Measure(Context&)
 {
@@ -186,7 +188,9 @@ VirtualList::VirtualList(std::string_view label, size_t count, Vec2f size, float
       paint_(std::move(paint))
 {
     if (!(height_ > 0.f) || !std::isfinite(height_) || !(size_.y() > 0.f) || !std::isfinite(size_.y()) || !paint_)
+    {
         throw std::invalid_argument("Invalid virtual list geometry or row painter");
+    }
 }
 
 void VirtualList::Paint(Context& ui)
@@ -257,7 +261,9 @@ void Tree::Collect()
     {
         auto* parent = slots_[index].value->parent_;
         if (!parent)
+        {
             std::erase(roots_, index);
+        }
         else if (!slots_[parent->slot_].retired)
         {
             std::erase(parent->children_, index);
@@ -277,7 +283,9 @@ void Tree::Collect()
 void Tree::InvalidateLayout()
 {
     for (auto& slot : slots_)
+    {
         if (slot.value) slot.value->dirty_ = true;
+    }
 }
 
 void Tree::Measure(Context& ui, Widget& widget)

@@ -57,8 +57,8 @@ struct Texture::State
     std::unique_ptr<OffscreenRenderTarget> target;
     vk::UniqueSampler sampler;
     DescriptorSets descriptors;
-    vk::ImageView View() const { return target ? target->GetImageView(0) : texture->GetView(); }
-    vk::Sampler Sampler() const { return target ? sampler.get() : texture->GetSampler(); }
+    [[nodiscard]] vk::ImageView View() const { return target ? target->GetImageView(0) : texture->GetView(); }
+    [[nodiscard]] vk::Sampler Sampler() const { return target ? sampler.get() : texture->GetSampler(); }
     void Bind(DeviceContext& device)
     {
         descriptors = Samplers(device, 1);

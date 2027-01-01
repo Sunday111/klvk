@@ -3,6 +3,7 @@
 #include <any>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -14,7 +15,7 @@
 
 namespace kiki
 {
-enum class StyleImpact
+enum class StyleImpact : std::uint8_t
 {
     Paint,
     Layout
@@ -69,7 +70,7 @@ class Style
     Entries& Edit();
     void Assign(Entry entry);
     void Erase(size_t id);
-    const std::any* Find(size_t id) const noexcept;
+    [[nodiscard]] const std::any* Find(size_t id) const noexcept;
     void Apply(std::vector<std::any>& values) const;
 
 public:
@@ -114,17 +115,17 @@ inline bool Fraction(const float& value)
     return value >= 0 && value <= 1;
 }
 
-inline const StyleKey<Color> Panel{{32, 35, 43, 250}, StyleImpact::Paint};
-inline const StyleKey<Color> WindowBorder{{117, 145, 171}, StyleImpact::Paint};
-inline const StyleKey<Color> WindowShadow{{0, 0, 0, 104}, StyleImpact::Paint};
+inline const StyleKey<Color> Panel{{.r = 32, .g = 35, .b = 43, .a = 250}, StyleImpact::Paint};
+inline const StyleKey<Color> WindowBorder{{.r = 117, .g = 145, .b = 171}, StyleImpact::Paint};
+inline const StyleKey<Color> WindowShadow{{.r = 0, .g = 0, .b = 0, .a = 104}, StyleImpact::Paint};
 inline const StyleKey<float> WindowBorderWidth{1.f, StyleImpact::Paint, NonNegative};
 inline const StyleKey<float> WindowShadowSize{6.f, StyleImpact::Paint, NonNegative};
-inline const StyleKey<Color> Bar{{41, 46, 57}, StyleImpact::Paint};
-inline const StyleKey<Color> Field{{49, 55, 67}, StyleImpact::Paint};
-inline const StyleKey<Color> Hover{{65, 75, 91}, StyleImpact::Paint};
-inline const StyleKey<Color> Accent{{37, 108, 147}, StyleImpact::Paint};
-inline const StyleKey<Color> Text{{230, 233, 240}, StyleImpact::Paint};
-inline const StyleKey<Color> Invalid{{255, 122, 110}, StyleImpact::Paint};
+inline const StyleKey<Color> Bar{{.r = 41, .g = 46, .b = 57}, StyleImpact::Paint};
+inline const StyleKey<Color> Field{{.r = 49, .g = 55, .b = 67}, StyleImpact::Paint};
+inline const StyleKey<Color> Hover{{.r = 65, .g = 75, .b = 91}, StyleImpact::Paint};
+inline const StyleKey<Color> Accent{{.r = 37, .g = 108, .b = 147}, StyleImpact::Paint};
+inline const StyleKey<Color> Text{{.r = 230, .g = 233, .b = 240}, StyleImpact::Paint};
+inline const StyleKey<Color> Invalid{{.r = 255, .g = 122, .b = 110}, StyleImpact::Paint};
 
 inline const StyleKey<float> FontSize{16.0f, StyleImpact::Layout, Positive};
 inline const StyleKey<float> LineHeight{1.65f, StyleImpact::Layout, Positive};
@@ -144,16 +145,16 @@ inline const StyleKey<float> DisabledOpacity{0.5f, StyleImpact::Paint, Fraction}
 inline const StyleKey<float> SeparatorThickness{1.0f, StyleImpact::Layout, NonNegative};
 inline const StyleKey<float> FocusThickness{2.0f, StyleImpact::Paint, NonNegative};
 
-inline const StyleKey<Color> Heading{{100, 210, 225}, StyleImpact::Paint};
-inline const StyleKey<Color> Marker{{100, 210, 225}, StyleImpact::Paint};
-inline const StyleKey<Color> Link{{100, 210, 225}, StyleImpact::Paint};
-inline const StyleKey<Color> LinkHover{{255, 195, 121}, StyleImpact::Paint};
-inline const StyleKey<Color> Quote{{173, 188, 207}, StyleImpact::Paint};
-inline const StyleKey<Color> QuoteBar{{100, 210, 225}, StyleImpact::Paint};
-inline const StyleKey<Color> Strong{{255, 255, 255}, StyleImpact::Paint};
-inline const StyleKey<Color> Emphasis{{255, 195, 121}, StyleImpact::Paint};
-inline const StyleKey<Color> Strike{{173, 188, 207}, StyleImpact::Paint};
-inline const StyleKey<Color> Code{{255, 195, 121}, StyleImpact::Paint};
+inline const StyleKey<Color> Heading{{.r = 100, .g = 210, .b = 225}, StyleImpact::Paint};
+inline const StyleKey<Color> Marker{{.r = 100, .g = 210, .b = 225}, StyleImpact::Paint};
+inline const StyleKey<Color> Link{{.r = 100, .g = 210, .b = 225}, StyleImpact::Paint};
+inline const StyleKey<Color> LinkHover{{.r = 255, .g = 195, .b = 121}, StyleImpact::Paint};
+inline const StyleKey<Color> Quote{{.r = 173, .g = 188, .b = 207}, StyleImpact::Paint};
+inline const StyleKey<Color> QuoteBar{{.r = 100, .g = 210, .b = 225}, StyleImpact::Paint};
+inline const StyleKey<Color> Strong{{.r = 255, .g = 255, .b = 255}, StyleImpact::Paint};
+inline const StyleKey<Color> Emphasis{{.r = 255, .g = 195, .b = 121}, StyleImpact::Paint};
+inline const StyleKey<Color> Strike{{.r = 173, .g = 188, .b = 207}, StyleImpact::Paint};
+inline const StyleKey<Color> Code{{.r = 255, .g = 195, .b = 121}, StyleImpact::Paint};
 inline const StyleKey<float> Heading1{1.8f, StyleImpact::Layout, Positive};
 inline const StyleKey<float> Heading2{1.4f, StyleImpact::Layout, Positive};
 inline const StyleKey<float> Heading3{1.22f, StyleImpact::Layout, Positive};

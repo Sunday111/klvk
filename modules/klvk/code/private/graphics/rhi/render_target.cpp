@@ -15,9 +15,13 @@ Texture Graphics::CreateTarget(edt::Vec2<u32> size, Target target)
     const bool float_target = target == Target::RGBA32Float;
     auto& app = state_->app;
     if (!size.x() || !size.y() || std::max(size.x(), size.y()) > app.GetCapabilities().limits.max_texture_size)
+    {
         throw std::invalid_argument("Invalid target size");
+    }
     if (float_target && !app.GetResolution().Enabled(Feature::FloatAccumulation))
+    {
         throw std::invalid_argument("Float accumulation is disabled or unsupported");
+    }
     Texture result;
     auto& t = *(result.state_ = std::make_shared<Texture::State>());
     t.owner = &app;
@@ -39,7 +43,9 @@ Texture Graphics::CreateTarget(edt::Vec2<u32> size, Target target)
         gl::CreateFramebuffers(1, &t.fbo);
         gl::NamedFramebufferTexture(t.fbo, GL_COLOR_ATTACHMENT0, t.name, 0);
         if (gl::CheckNamedFramebufferStatus(t.fbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
             throw std::runtime_error("Incomplete OpenGL render target");
+        }
         return result;
     }
 #endif
@@ -98,7 +104,9 @@ void Graphics::BeginTarget(const Texture& texture, std::array<float, 4> clear, b
 {
     auto& app = state_->app;
     if (state_->target || !texture.state_ || texture.state_->owner != &app || texture.state_->format == Target::Display)
+    {
         throw std::logic_error("Invalid or nested render target");
+    }
     state_->pipeline.reset();
     state_->target = texture.state_;
     auto& t = *state_->target;

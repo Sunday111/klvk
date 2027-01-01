@@ -33,9 +33,13 @@ void SkipSeparators(Reader& r)
             r.Take(static_cast<size_t>(newline - r.data.begin()) + 1);
         }
         else if (is_space(r.data[0]))
+        {
             r.Byte();
+        }
         else
+        {
             break;
+        }
     }
 }
 }  // namespace

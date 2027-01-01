@@ -7,7 +7,20 @@
 namespace
 {
 namespace fs = std::filesystem;
-using namespace klvk::rhi;
+using klvk::rhi::Backend;
+using klvk::rhi::DeviceCapabilities;
+using klvk::rhi::Feature;
+using klvk::rhi::Features;
+using klvk::rhi::Format;
+using klvk::rhi::LoadSettings;
+using klvk::rhi::Name;
+using klvk::rhi::ParseFeature;
+using klvk::rhi::ParseSettings;
+using klvk::rhi::Policy;
+using klvk::rhi::RenderingSettings;
+using klvk::rhi::Requirements;
+using klvk::rhi::Resolve;
+using klvk::rhi::SaveSettings;
 
 void Check(bool pass, const char* message)
 {
@@ -75,7 +88,7 @@ void TestCandidates()
     RenderingSettings settings;
     Requirements constraints;
     constraints[Feature::Depth] = true;
-    auto check = [&](std::vector<std::size_t> expected)
+    auto check = [&](const std::vector<std::size_t>& expected)
     {
         Check(Rank(devices, settings, constraints) == expected, "Unexpected adapter order");
     };

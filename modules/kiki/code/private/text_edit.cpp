@@ -2,9 +2,7 @@
 
 #include "kiki/ui.hpp"
 
-namespace kiki
-{
-namespace detail
+namespace kiki::detail
 {
 bool Continuation(char c)
 {
@@ -85,6 +83,4 @@ bool ApplyEdit(Context& ui, const EditEvent& event, std::string& text, size_t& c
     if (event.length && !ctrl) insert(ui.Characters().substr(event.offset, event.length));
     return changed;
 }
-}  // namespace detail
-
-}  // namespace kiki
+}  // namespace kiki::detail

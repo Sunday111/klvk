@@ -38,7 +38,7 @@ void Test()
     ui.SetStyleOverride(overrides);
     ErrorHandling::Ensure(ui.Get(name) == "independent of the parsed JSON", "Lost owned style string");
     ErrorHandling::Ensure(ui.Get(rows) == 3 && std::equal_to<float>{}(ui.Get(radius), 2.25f), "Extension keys");
-    ErrorHandling::Ensure(ui.Get(kiki::style::Text) == kiki::Color{4, 5, 6, 77}, "RGBA override");
+    ErrorHandling::Ensure(ui.Get(kiki::style::Text) == kiki::Color{.r = 4, .g = 5, .b = 6, .a = 77}, "RGBA override");
     ErrorHandling::Ensure(std::equal_to<float>{}(ui.Get(kiki::style::Heading1), scale), "Lost inherited style");
     auto reject =
         [&](std::string_view input, std::string_view expected, klvk::KikiStyleMode mode = klvk::KikiStyleMode::Override)

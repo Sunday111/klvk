@@ -37,9 +37,15 @@ struct Planet
 };
 
 constexpr std::array kPlanets{
-    Planet{"Ember", {255, 139, 89, 255}, {0.27f, 120.f, 0.08f}},
-    Planet{"Tide", {74, 202, 219, 255}, {0.52f, 35.f, 0.14f}},
-    Planet{"Iris", {182, 149, 254, 255}, {0.78f, 230.f, 0.10f}}};
+    Planet{
+        .name = "Ember",
+        .color = {255, 139, 89, 255},
+        .orbit = {.radius = 0.27f, .angle = 120.f, .diameter = 0.08f}},
+    Planet{.name = "Tide", .color = {74, 202, 219, 255}, .orbit = {.radius = 0.52f, .angle = 35.f, .diameter = 0.14f}},
+    Planet{
+        .name = "Iris",
+        .color = {182, 149, 254, 255},
+        .orbit = {.radius = 0.78f, .angle = 230.f, .diameter = 0.10f}}};
 
 class Gallery : public klvk::Application
 {
@@ -82,7 +88,7 @@ class Gallery : public klvk::Application
         {
             auto handle = inspector.Add<kiki::Slider<float>>(label);
             auto& slider = tree.Get(handle);
-            slider.SetRange({min, max});
+            slider.SetRange({.min = min, .max = max});
             slider.OnEdit([this, field](const kiki::EditResult<float>& edit) { Edit(field, edit); });
             return handle;
         };
@@ -107,7 +113,7 @@ class Gallery : public klvk::Application
                     const auto& initial = kPlanets[selected_].orbit;
                     auto& current = planets_[selected_].orbit;
                     if (current == initial) return;
-                    history_.push_back({selected_, current});
+                    history_.push_back({.index = selected_, .before = current});
                     current = initial;
                     Select(selected_);
                 });
@@ -133,15 +139,19 @@ class Gallery : public klvk::Application
     {
         auto& orbit = planets_[selected_].orbit;
         if (edit.cancelled)
+        {
             orbit.*field = committed_.*field;
+        }
         else if (edit.changed)
+        {
             orbit.*field = edit.value;
+        }
         if (edit.committed)
         {
             auto before = committed_;
             committed_.*field = orbit.*field;
             if (before == committed_) return;
-            history_.push_back({selected_, before});
+            history_.push_back({.index = selected_, .before = before});
             GetUi().tree.Get(undo_).SetEnabled(true);
         }
     }
@@ -172,7 +182,9 @@ class Gallery : public klvk::Application
             auto tint = planet.color;
             tint.w() = i == selected_ ? 155 : 60;
             for (int angle = 0; angle < 360; angle += 3)
+            {
                 circle(direction(static_cast<float>(angle)) * planet.orbit.radius, 0.004f, tint);
+            }
         }
         circle({}, 0.15f, {255, 170, 50, 24});
         circle({}, 0.12f, {255, 170, 50, 46});
