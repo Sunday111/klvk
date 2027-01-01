@@ -55,10 +55,10 @@ void TextArea::Wrap(Context& ui, float width)
             if (text[i] == ' ' || text[i] == '\t') word = end;
             i = end;
         }
-        rows_.push_back({start, i});
+        rows_.push_back({.start = start, .end = i});
         start = i + (i < text.size() && text[i] == '\n' ? 1u : 0u);
     }
-    if (text.empty() || text.ends_with('\n')) rows_.push_back({start, start});
+    if (text.empty() || text.ends_with('\n')) rows_.push_back({.start = start, .end = start});
 }
 
 size_t TextArea::RowIndex(size_t position) const
@@ -107,9 +107,13 @@ bool TextArea::Edit(Context& ui, Vec2f origin)
         if (!ui.KeyDown(Key::LeftShift) && !ui.KeyDown(Key::RightShift)) anchor_ = caret_;
     }
     if (ui.Released(id))
+    {
         hit(ui.ReleasePosition());
+    }
     else if (ui.Held(id) && ui.MouseDelta() != Vec2f{})
+    {
         hit(ui.MousePosition());
+    }
 
     bool changed = false, rewrap = false;
     for (const auto& event : ui.EditEvents())
@@ -155,7 +159,7 @@ void TextArea::Paint(Context& ui)
     const float line = ui.LineHeight();
     float width = std::max(0.f, size.x() - 2 * pad - ui.Scale());
     const auto id = ui.Id("text");
-    const Rect bounds{ui.Cursor() + ui.ScrollPosition(), size};
+    const Rect bounds{.position = ui.Cursor() + ui.ScrollPosition(), .size = size};
     ui.Fill(bounds, ui.Get(style::Bar));
     ui.Interact(id, bounds);
     const bool reflow = rows_.empty() || !std::equal_to<float>{}(width_, width);
@@ -174,7 +178,9 @@ void TextArea::Paint(Context& ui)
             ui.Focus(0);
         }
         else
+        {
             changed = Edit(ui, ui.Cursor() + Vec2f{pad, pad});
+        }
     }
     editing_ = ui.Focused(id);
     if (rows_.empty()) Wrap(ui, width);
@@ -202,11 +208,18 @@ void TextArea::Paint(Context& ui)
         {
             float a = Offset(ui, i, std::min(anchor_, caret_));
             float b = Offset(ui, i, std::max(anchor_, caret_));
-            if (b > a) ui.Fill({pos + Vec2f{a, 0}, {b - a, line}}, ui.Get(style::Accent));
+            if (b > a) ui.Fill({.position = pos + Vec2f{a, 0}, .size = {b - a, line}}, ui.Get(style::Accent));
         }
-        ui.DrawText({pos, {width, line}}, GetText().substr(start, end - start), ui.Get(style::Text));
+        ui.DrawText(
+            {.position = pos, .size = {width, line}},
+            GetText().substr(start, end - start),
+            ui.Get(style::Text));
         if (editing_ && i == row)
-            ui.Fill({pos + Vec2f{Offset(ui, row, caret_), 0}, {ui.Scale(), line}}, ui.Get(style::Text));
+        {
+            ui.Fill(
+                {.position = pos + Vec2f{Offset(ui, row, caret_), 0}, .size = {ui.Scale(), line}},
+                ui.Get(style::Text));
+        }
     }
     ui.Space(height);
     ui.EndChild();

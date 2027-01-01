@@ -20,7 +20,7 @@ void Inline(MarkdownBlock& block, View text)
     size_t start = 0;
     auto plain = [&](size_t end)
     {
-        if (end > start) block.runs.push_back({std::string(text.substr(start, end - start))});
+        if (end > start) block.runs.push_back({.text = std::string(text.substr(start, end - start))});
     };
     for (size_t i = 0; i < text.size();)
     {
@@ -43,9 +43,9 @@ void Inline(MarkdownBlock& block, View text)
                 {
                     plain(i);
                     block.runs.push_back(
-                        {std::string(rest.substr(1, split - 1)),
-                         TextStyle::Link,
-                         std::string(rest.substr(split + 2, end - split - 2))});
+                        {.text = std::string(rest.substr(1, split - 1)),
+                         .style = TextStyle::Link,
+                         .url = std::string(rest.substr(split + 2, end - split - 2))});
                     i += end + 1;
                     start = i;
                     continue;
@@ -87,7 +87,7 @@ void Inline(MarkdownBlock& block, View text)
             continue;
         }
         plain(i);
-        block.runs.push_back({std::string(rest.substr(marker.size(), end - marker.size())), style});
+        block.runs.push_back({.text = std::string(rest.substr(marker.size(), end - marker.size())), .style = style});
         i += end + marker.size();
         start = i;
     }
@@ -113,14 +113,20 @@ MarkdownDocument ParseMarkdown(View source)
         if (fence)
         {
             if (ticks >= fence && ticks == trimmed.size())
+            {
                 fence = 0;
+            }
             else
             {
                 auto& runs = blocks.back().runs;
                 if (runs.empty())
-                    runs.push_back({{}, TextStyle::Code});
+                {
+                    runs.push_back({.text = {}, .style = TextStyle::Code});
+                }
                 else
+                {
                     runs.front().text.push_back('\n');
+                }
                 runs.front().text += line;
             }
             continue;
@@ -128,7 +134,7 @@ MarkdownDocument ParseMarkdown(View source)
         if (ticks >= 3)
         {
             fence = ticks;
-            blocks.push_back({MarkdownKind::Code});
+            blocks.push_back({.kind = MarkdownKind::Code});
             join = false;
             continue;
         }
@@ -142,23 +148,27 @@ MarkdownDocument ParseMarkdown(View source)
         if (trimmed.size() >= 3 && View("-*_").contains(trimmed.front()) &&
             trimmed.find_first_not_of(trimmed.front()) == View::npos)
         {
-            blocks.push_back({MarkdownKind::Rule});
+            blocks.push_back({.kind = MarkdownKind::Rule});
             continue;
         }
         auto hashes = std::min(trimmed.size(), trimmed.find_first_not_of('#'));
         if (hashes >= 1 && hashes <= 6 && (hashes == trimmed.size() || IsSpace(trimmed[hashes])))
         {
-            blocks.push_back({MarkdownKind::Heading, static_cast<unsigned>(hashes)});
+            blocks.push_back({.kind = MarkdownKind::Heading, .level = static_cast<unsigned>(hashes)});
             trimmed = Trim(trimmed.substr(hashes));
             auto last = trimmed.find_last_not_of('#');
             if (last == View::npos)
+            {
                 trimmed = {};
+            }
             else if (IsSpace(trimmed[last]))
+            {
                 trimmed = Trim(trimmed.substr(0, last));
+            }
         }
         else if (trimmed.front() == '>')
         {
-            blocks.push_back({MarkdownKind::Quote});
+            blocks.push_back({.kind = MarkdownKind::Quote});
             trimmed = Trim(trimmed.substr(1));
         }
         else
@@ -169,15 +179,22 @@ MarkdownDocument ParseMarkdown(View source)
             if (trimmed.size() > marker && IsSpace(trimmed[marker]) &&
                 (ordered || View("-*+").contains(trimmed.front())))
             {
-                blocks.push_back({MarkdownKind::ListItem, 0, ordered ? std::string(trimmed.substr(0, marker)) : "•"});
+                blocks.push_back(
+                    {.kind = MarkdownKind::ListItem,
+                     .level = 0,
+                     .marker = ordered ? std::string(trimmed.substr(0, marker)) : "•"});
                 trimmed = Trim(trimmed.substr(marker));
             }
             else
             {
                 if (continued)
-                    blocks.back().runs.push_back({" "});
+                {
+                    blocks.back().runs.push_back({.text = " "});
+                }
                 else
-                    blocks.push_back({MarkdownKind::Paragraph});
+                {
+                    blocks.push_back({.kind = MarkdownKind::Paragraph});
+                }
                 join = !line.ends_with("  ");
             }
         }

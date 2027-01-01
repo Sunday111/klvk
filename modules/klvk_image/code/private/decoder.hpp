@@ -55,13 +55,13 @@ struct Reader
 
 struct Request
 {
-    bool info_only;
+    bool info_only{};
     ImageDecodeLimits limits;
 
-    DecodedImage Create(edt::Vec2<u32> size, PixelFormat format) const
+    [[nodiscard]] DecodedImage Create(edt::Vec2<u32> size, PixelFormat format) const
     {
         Require(size.x() && size.y());
-        DecodedImage result{{size, format}, {}};
+        DecodedImage result{{.size = size, .format = format}, {}};
         const u64 count = u64{size.x()} * size.y();
         const auto stride = BytesPerPixel(format);
         Require(count <= limits.max_pixels && count <= result.pixels.max_size() / stride);

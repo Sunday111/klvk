@@ -17,21 +17,21 @@ Layout Describe(PixelFormat format)
     switch (format)
     {
     case R8:
-        return {1, 1};
+        return {.channels = 1, .bytes = 1};
     case RG8:
-        return {2, 1};
+        return {.channels = 2, .bytes = 1};
     case RGB8:
-        return {3, 1};
+        return {.channels = 3, .bytes = 1};
     case RGBA8:
-        return {4, 1};
+        return {.channels = 4, .bytes = 1};
     case R16:
-        return {1, 2};
+        return {.channels = 1, .bytes = 2};
     case RG16:
-        return {2, 2};
+        return {.channels = 2, .bytes = 2};
     case RGB16:
-        return {3, 2};
+        return {.channels = 3, .bytes = 2};
     case RGBA16:
-        return {4, 2};
+        return {.channels = 4, .bytes = 2};
     }
     throw InvalidImage{};
 }
@@ -58,7 +58,7 @@ DecodedImage Convert(const DecodedImage& source, PixelFormat format, Request req
         const auto sample = [&](u32 c) -> u32
         {
             if (from.bytes == 1) return src[c] * 257u;
-            u16 value;
+            u16 value = 0;
             std::memcpy(&value, src + 2 * c, sizeof(value));
             return value;
         };
@@ -69,13 +69,19 @@ DecodedImage Convert(const DecodedImage& source, PixelFormat format, Request req
         const auto emit = [&](u32 value)
         {
             if (to.bytes == 1)
+            {
                 *dst = static_cast<u8>((value + 128) / 257);
+            }
             else
+            {
                 Store16(dst, static_cast<u16>(value));
+            }
             dst += to.bytes;
         };
         if (to.channels < 3)
+        {
             emit((299 * red + 587 * green + 114 * blue + 500) / 1000);
+        }
         else
         {
             emit(red);
@@ -99,7 +105,7 @@ std::optional<ImageInfo> ReadImageInfo(image::Bytes encoded)
 {
     try
     {
-        return image::Parse(encoded, {true, {std::numeric_limits<edt::u64>::max()}});
+        return image::Parse(encoded, {.info_only = true, .limits = {std::numeric_limits<edt::u64>::max()}});
     }
     catch (const image::InvalidImage&)
     {
@@ -112,7 +118,7 @@ DecodeImage(image::Bytes encoded, std::optional<PixelFormat> format, ImageDecode
 {
     try
     {
-        const image::Request request{false, limits};
+        const image::Request request{.info_only = false, .limits = limits};
         auto result = image::Parse(encoded, request);
         if (format && *format != result.format) return image::Convert(result, *format, request);
         return result;

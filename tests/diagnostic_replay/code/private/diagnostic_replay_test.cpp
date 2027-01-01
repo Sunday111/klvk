@@ -41,6 +41,7 @@ using klvk::tests::EnsureThrows;
 std::vector<std::filesystem::path> Paths(const klvk::DiagnosticCaptureBatch& batch)
 {
     std::vector<std::filesystem::path> paths;
+    paths.reserve(batch.outputs.size());
     for (const auto& output : batch.outputs) paths.push_back(output.path);
     return paths;
 }
@@ -288,7 +289,8 @@ void TestVideoRecording()
     {
         if (packet->stream_index == video_stream)
         {
-            const auto timestamp = av_rescale_q(packet->pts, stream.time_base, AVRational{1, 1'000'000'000});
+            const auto timestamp =
+                av_rescale_q(packet->pts, stream.time_base, AVRational{.num = 1, .den = 1'000'000'000});
             Ensure(
                 timestamp == static_cast<i64>(frame_packets) * 16'666'667,
                 "video timestamps drifted from the fixed clock");

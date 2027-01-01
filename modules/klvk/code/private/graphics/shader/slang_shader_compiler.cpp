@@ -89,7 +89,10 @@ std::shared_ptr<const CompiledShader> SlangShaderCompiler::Compile(
 {
     std::scoped_lock lock(mutex_);
     ShaderInterface reflection;
-    const auto spirv = Emit(source, source_path, {kTargetFormat, kTargetProfile.data(), &reflection});
+    const auto spirv = Emit(
+        source,
+        source_path,
+        {.format = kTargetFormat, .profile = kTargetProfile.data(), .reflection = &reflection});
     const size_t byte_size = spirv->getBufferSize();
     ErrorHandling::Ensure(
         byte_size != 0 && byte_size % sizeof(u32) == 0,
@@ -126,10 +129,10 @@ uint klvkInstanceID();
     const auto found = glsl_cache_.find(source_path);
     if (found != glsl_cache_.end() && found->second.source == source) return found->second.glsl;
 
-    const auto code = Emit(std::string(preamble) + source, source_path, {SLANG_GLSL, "glsl_450"});
+    const auto code = Emit(std::string(preamble) + source, source_path, {.format = SLANG_GLSL, .profile = "glsl_450"});
     auto glsl = GetBlobText(code);
     ErrorHandling::Ensure(!glsl.empty(), "Slang produced empty GLSL for '{}'", source_path.string());
-    glsl_cache_.insert_or_assign(source_path, GlslEntry{source, glsl});
+    glsl_cache_.insert_or_assign(source_path, GlslEntry{.source = source, .glsl = glsl});
     return glsl;
 }
 #endif

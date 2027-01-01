@@ -197,21 +197,30 @@ VertexDefine VertexDefine::Load(const std::filesystem::path& config, std::string
         {
             if (constant.name != name) continue;
             if (const auto* value = std::get_if<u64>(&constant.value); value && std::in_range<int32_t>(*value))
-                return {std::move(name), static_cast<int32_t>(*value)};
+            {
+                return {.name = std::move(name), .value = static_cast<int32_t>(*value)};
+            }
             if (const auto* value = std::get_if<i64>(&constant.value); value && std::in_range<int32_t>(*value))
-                return {std::move(name), static_cast<int32_t>(*value)};
+            {
+                return {.name = std::move(name), .value = static_cast<int32_t>(*value)};
+            }
             throw std::invalid_argument("Expected signed 32-bit specialization constant " + name);
         }
     }
-    return {std::move(name), fallback};
+    return {.name = std::move(name), .value = fallback};
 }
 
 #if KLVK_ENABLE_OPENGL
 void Pipeline::State::BuildGL()
 {
-    std::vector<gl::ShaderStage> stages{{GL_VERTEX_SHADER, desc.vertex}, {GL_FRAGMENT_SHADER, desc.fragment}};
-    for (const auto& define : desc.vertex_defines) stages.front().defines.push_back({define.name, define.value});
-    if (!desc.geometry.empty()) stages.push_back({GL_GEOMETRY_SHADER, desc.geometry});
+    std::vector<gl::ShaderStage> stages{
+        {.stage = GL_VERTEX_SHADER, .path = desc.vertex},
+        {.stage = GL_FRAGMENT_SHADER, .path = desc.fragment}};
+    for (const auto& define : desc.vertex_defines)
+    {
+        stages.front().defines.push_back({.name = define.name, .value = define.value});
+    }
+    if (!desc.geometry.empty()) stages.push_back({.stage = GL_GEOMETRY_SHADER, .path = desc.geometry});
     program = gl::BuildProgram(stages);
     mode = ToGL(desc.topology);
     gl::CreateVertexArrays(1, &vao);
@@ -221,7 +230,9 @@ void Pipeline::State::BuildGL()
         gl::EnableVertexArrayAttrib(vao, a.location);
         gl::VertexArrayAttribBinding(vao, a.location, a.binding);
         if (a.format == VertexFormat::UInt)
+        {
             gl::VertexArrayAttribIFormat(vao, a.location, 1, GL_UNSIGNED_INT, a.offset);
+        }
         else
         {
             const bool packed = a.format == VertexFormat::RGBA8;
@@ -245,8 +256,7 @@ void Pipeline::State::BuildGL()
 void Pipeline::State::BuildVulkan()
 {
     auto& device = owner->Vulkan().GetDeviceContext();
-    DescriptorSets descriptors;
-    if (desc.textures) descriptors = Samplers(device, desc.textures);
+    auto descriptors = desc.textures ? Samplers(device, desc.textures) : DescriptorSets{};
     const auto view = descriptors.GetLayoutView();
     const auto range = vk::PushConstantRange{Stages(desc.constant_stage), 0, desc.constant_bytes};
     layout = PipelineLayout(device, {&view, desc.textures ? 1u : 0u}, {&range, desc.constant_bytes ? 1u : 0u});
@@ -261,7 +271,9 @@ void Pipeline::State::BuildVulkan()
     {
         auto it = std::ranges::find(constants_by_name, define.name, &ShaderSpecializationConstant::name);
         if (it == constants_by_name.end() || it->type != ShaderScalarType::Int32)
+        {
             throw std::invalid_argument("Expected signed integer vertex specialization constant " + define.name);
+        }
         entries.emplace_back(it->id, static_cast<u32>(values.size() * sizeof(u32)), sizeof(u32));
         values.push_back(static_cast<u32>(define.value));
     }
@@ -282,19 +294,25 @@ void Pipeline::State::BuildVulkan()
     }
     builder.Stages(stages);
     for (auto b : desc.bindings)
+    {
         builder.VertexBinding(
             b.binding,
             b.stride,
             b.instance ? vk::VertexInputRate::eInstance : vk::VertexInputRate::eVertex);
+    }
     for (auto a : desc.attributes) builder.VertexAttribute(a.location, a.binding, ToVulkan(a.format), a.offset);
     if (has_depth) builder.DepthFormat(owner->Vulkan().GetDepthFormat());
     if (has_stencil) builder.StencilFormat(owner->Vulkan().GetDepthFormat());
     if (desc.depth != Depth::Disabled)
+    {
         builder.DepthTest(desc.depth == Depth::Less ? vk::CompareOp::eLess : vk::CompareOp::eAlways);
+    }
     if (desc.target != Target::Display) builder.ColorFormat(TargetFormat(desc.target));
     if (desc.cull_clockwise) builder.CullMode(vk::CullModeFlagBits::eBack, vk::FrontFace::eClockwise);
     if (desc.blend == Blend::Straight)
+    {
         builder.AlphaBlend();
+    }
     else if (desc.blend != Blend::Disabled)
     {
         using C = vk::ColorComponentFlagBits;
@@ -337,22 +355,34 @@ Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
     const bool has_depth = desc.target == Target::Display && state_->app.IsDepthBufferEnabled();
     const bool has_stencil = desc.target == Target::Display && state_->app.IsStencilBufferEnabled();
     if (desc.depth != Depth::Disabled && (!has_depth || !resolution.Enabled(Feature::Depth)))
+    {
         throw std::invalid_argument("Depth pipeline requires an enabled depth attachment");
+    }
     if (!desc.geometry.empty() && !resolution.Enabled(Feature::Geometry))
+    {
         throw std::invalid_argument("Geometry shaders unavailable or disabled");
+    }
     if (desc.target == Target::RGBA32Float && !resolution.Enabled(Feature::FloatAccumulation))
+    {
         throw std::invalid_argument("Float accumulation target unavailable or disabled");
+    }
     if (desc.constant_bytes % 4 || desc.constant_bytes > 128)
+    {
         throw std::invalid_argument("Constants must be 4-byte aligned and at most 128 bytes");
+    }
     const auto& limits = state_->app.GetCapabilities().limits;
     if (desc.textures > limits.max_sampled_textures)
+    {
         throw std::invalid_argument("Too many fragment textures for this device");
+    }
     // Portable vertex layout limits guaranteed by both APIs.
     for (auto binding : desc.bindings)
     {
         if (!binding.stride || binding.stride > 2048 || binding.binding >= 16 ||
             std::ranges::count(desc.bindings, binding.binding, &VertexBinding::binding) != 1)
+        {
             throw std::invalid_argument("Invalid or duplicate vertex buffer binding");
+        }
     }
     for (auto attribute : desc.attributes)
     {
@@ -362,10 +392,14 @@ Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
         if (binding == desc.bindings.end() || attribute.location >= limits.max_vertex_attributes ||
             attribute.offset > binding->stride || bytes > binding->stride - attribute.offset ||
             std::ranges::count(desc.attributes, attribute.location, &VertexAttribute::location) != 1)
+        {
             throw std::invalid_argument("Invalid or duplicate vertex attribute");
+        }
     }
     if (desc.stencil.compare != StencilCompare::Disabled && (!has_stencil || !resolution.Enabled(Feature::Stencil)))
+    {
         throw std::invalid_argument("Stencil pipeline requires a stencil attachment");
+    }
     Pipeline result;
     auto& p = *(result.state_ = std::make_shared<Pipeline::State>());
     p.owner = &state_->app;
@@ -393,10 +427,14 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
     auto& p = *pipeline.state_;
     const auto& d = p.desc;
     if (d.target != (state_->target ? state_->target->format : Target::Display))
+    {
         throw std::logic_error("Pipeline color format does not match target");
+    }
     if (d.target == Target::Display &&
         (p.has_depth != app.IsDepthBufferEnabled() || p.has_stencil != app.IsStencilBufferEnabled()))
+    {
         throw std::logic_error("Recreate display pipelines after changing depth or stencil attachments");
+    }
     state_->pipeline = pipeline.state_;
 #if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())
@@ -404,12 +442,18 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         gl::UseProgram(p.program);
         gl::BindVertexArray(p.vao);
         if (d.topology == Topology::PointList)
+        {
             gl::Enable(GL_PROGRAM_POINT_SIZE);
+        }
         else
+        {
             gl::Disable(GL_PROGRAM_POINT_SIZE);
+        }
         if (p.constants) gl::BindBufferBase(GL_UNIFORM_BUFFER, 7, p.constants);
         if (d.depth == Depth::Disabled)
+        {
             gl::Disable(GL_DEPTH_TEST);
+        }
         else
         {
             gl::Enable(GL_DEPTH_TEST);
@@ -419,7 +463,9 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         const auto& stencil = d.stencil;
         gl::ColorMask(d.color_write, d.color_write, d.color_write, d.color_write);
         if (stencil.compare == StencilCompare::Disabled)
+        {
             gl::Disable(GL_STENCIL_TEST);
+        }
         else
         {
             gl::Enable(GL_STENCIL_TEST);
@@ -435,7 +481,9 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
             gl::CullFace(GL_BACK);
         }
         else
+        {
             gl::Disable(GL_CULL_FACE);
+        }
         if (d.blend != Blend::Disabled)
         {
             gl::Enable(GL_BLEND);
@@ -447,7 +495,9 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
                 d.blend == Blend::StraightReplaceAlpha ? GL_ZERO : GL_ONE_MINUS_SRC_ALPHA);
         }
         else
+        {
             gl::Disable(GL_BLEND);
+        }
         return;
     }
 #endif
@@ -460,7 +510,9 @@ void Graphics::SetConstants(std::span<const std::byte> bytes)
 {
     auto& app = state_->app;
     if (!state_->pipeline || bytes.empty() || bytes.size() != state_->pipeline->desc.constant_bytes)
+    {
         throw std::invalid_argument("Constants do not match pipeline layout");
+    }
     auto& p = *state_->pipeline;
 #if KLVK_ENABLE_OPENGL
     if (app.IsOpenGL())

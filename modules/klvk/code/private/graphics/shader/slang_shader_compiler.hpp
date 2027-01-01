@@ -43,8 +43,8 @@ public:
 private:
     struct Target
     {
-        SlangCompileTarget format;
-        const char* profile;
+        SlangCompileTarget format{};
+        const char* profile{};
 #if KLVK_ENABLE_VULKAN
         ShaderInterface* reflection = nullptr;
 #endif

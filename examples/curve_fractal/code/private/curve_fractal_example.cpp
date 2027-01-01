@@ -146,7 +146,7 @@ class CurveFractalApp : public klvk::Application
 
     using ControlPoint = klvk::CurveRenderer2d::ControlPoint;
 
-    klvk::rhi::Requirements GetGraphicsRequirements() const override
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override
     {
         klvk::rhi::Requirements requirements;
         requirements[klvk::rhi::Feature::FloatAccumulation] = true;

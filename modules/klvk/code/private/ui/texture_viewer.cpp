@@ -141,7 +141,9 @@ bool TextureViewer::DrawSamplerControls(kiki::Context& ui)
     changed |= combo("Vertical address", sampler_info_.vertical, kAddressChoices);
     if (sampler_info_.horizontal == UiSampler::Address::ClampToBorder ||
         sampler_info_.vertical == UiSampler::Address::ClampToBorder)
+    {
         changed |= combo("Border color", sampler_info_.border, kBorderColorChoices);
+    }
     return changed;
 }
 }  // namespace klvk

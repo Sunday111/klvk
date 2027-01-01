@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "kiki/draw.hpp"
 
 namespace klvk
@@ -10,7 +12,7 @@ namespace rhi
 class Texture;
 }
 
-enum class TextureChannels
+enum class TextureChannels : std::uint8_t
 {
     Rgba,
     Red
@@ -18,19 +20,19 @@ enum class TextureChannels
 
 struct UiSampler
 {
-    enum class Filter
+    enum class Filter : std::uint8_t
     {
         Nearest,
         Linear
     };
-    enum class Address
+    enum class Address : std::uint8_t
     {
         Repeat,
         MirroredRepeat,
         ClampToEdge,
         ClampToBorder
     };
-    enum class Border
+    enum class Border : std::uint8_t
     {
         TransparentBlack,
         OpaqueBlack,

@@ -74,7 +74,8 @@ private:
             "invalid readback produced output");
         readback.ProcessPixels({2, 1}, pixels, false, outputs, 1, std::nullopt, video);
         tests::Ensure(
-            readback.GetCheckpoints() == std::vector{Checkpoint{1, DiagnosticFramebufferReadback::HashPixels(pixels)}},
+            readback.GetCheckpoints() ==
+                std::vector{Checkpoint{.frame = 1, .hash = DiagnosticFramebufferReadback::HashPixels(pixels)}},
             "synchronous readback lost its checkpoint");
         tests::Ensure(Read(rgba) == Ppm({1, 2, 3, 250, 128, 0}), "RGBA PPM channels were reordered");
 

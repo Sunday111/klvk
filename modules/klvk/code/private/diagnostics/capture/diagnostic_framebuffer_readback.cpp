@@ -82,7 +82,7 @@ void DiagnosticFramebufferReadback::WriteCapture(
     }
     if (!ppm)
     {
-        auto encoded = EncodePng({extent, PixelFormat::RGB8}, bytes);
+        auto encoded = EncodePng({.size = extent, .format = PixelFormat::RGB8}, bytes);
         ErrorHandling::Ensure(encoded.has_value(), "Failed to encode screenshot '{}'", path.string());
         bytes = std::move(*encoded);
     }
@@ -97,9 +97,13 @@ void DiagnosticFramebufferReadback::WriteCapture(
         });
     Filesystem::WriteFile(temporary, bytes);
     if (capture.generated_path)
+    {
         diagnostic_output::kScreenshot.Install(temporary, path);
+    }
     else
+    {
         Filesystem::InstallFileAtomically(temporary, path);
+    }
     fmt::println("klvk: captured {}x{} framebuffer to {}", extent.x(), extent.y(), path.string());
 }
 

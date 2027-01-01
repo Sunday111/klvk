@@ -36,10 +36,12 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
     auto& app = state_->app;
     // Validate before conversion. Non-finite or out-of-range values have no
     // defined floating-to-integer conversion, and negative offsets are invalid in Vulkan.
-    constexpr float max_coordinate = static_cast<float>(INT32_MAX);
+    constexpr auto max_coordinate = static_cast<float>(INT32_MAX);
     if (!(origin.x() >= 0 && origin.y() >= 0 && extent.x() > 0 && extent.y() > 0 &&
           origin.x() + extent.x() < max_coordinate && origin.y() + extent.y() < max_coordinate))
+    {
         throw std::invalid_argument("Invalid viewport rectangle");
+    }
     // Include only pixel centres in the half-open viewport. Round both edges independently.
     const auto edge = [](float coordinate)
     {
@@ -71,7 +73,9 @@ void Graphics::SetTexture(u32 binding, const Texture& texture)
 {
     if (!state_->pipeline || !texture.state_ || texture.state_->owner != &state_->app ||
         texture.state_ == state_->target || !texture.state_->initialized)
+    {
         throw std::invalid_argument("Invalid sampled texture");
+    }
     auto& p = *state_->pipeline;
     auto& slot = p.textures.at(binding);
     if (slot != texture.state_)
@@ -96,7 +100,9 @@ void SetVulkanVertexBuffer(Graphics& gpu, u32 binding, vk::Buffer handle)
 void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
 {
     if (!buffer.state_ || buffer.state_->owner != &state_->app || buffer.state_->usage == BufferUsage::Index)
+    {
         throw std::invalid_argument("Invalid vertex buffer");
+    }
     if (!state_->pipeline) throw std::logic_error("Set pipeline before vertex buffer");
     auto& p = *state_->pipeline;
     auto it = std::ranges::find(p.desc.bindings, binding, &VertexBinding::binding);
@@ -116,7 +122,9 @@ void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
 void Graphics::SetIndexBuffer(const Buffer& buffer)
 {
     if (!buffer.state_ || buffer.state_->owner != &state_->app || buffer.state_->usage != BufferUsage::Index)
+    {
         throw std::invalid_argument("Invalid index buffer");
+    }
     if (!state_->pipeline) throw std::logic_error("Set pipeline before index buffer");
     state_->app.RetainForFrame(buffer.state_);
 #if KLVK_ENABLE_OPENGL
@@ -138,8 +146,12 @@ void Graphics::SetIndexBuffer(const Buffer& buffer)
 std::shared_ptr<DescriptorSets> Pipeline::State::ResolveGroup()
 {
     for (const auto& cached : groups)
+    {
         if (std::ranges::equal(cached.ids, textures, {}, std::identity{}, &Texture::State::id))
+        {
             return cached.descriptors;
+        }
+    }
     auto sets = std::make_shared<DescriptorSets>(Samplers(owner->Vulkan().GetDeviceContext(), desc.textures));
     for (u32 i = 0; i < desc.textures; ++i) sets->WriteImage(0, i, textures[i]->View(), textures[i]->Sampler());
     constexpr size_t capacity = 8;

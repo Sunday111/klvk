@@ -318,7 +318,9 @@ RunConfig RunConfigJson::Read(const JsonReader& root, bool recording)
         config.presentation = presentation->EnumValue(kPresentationNames, kPresentationExpectation);
     }
     else if (root.Contains("video"))
+    {
         config.presentation = Presentation::Offscreen;
+    }
     config.show_diagnostic_window = recording;
     config.framebuffer_size = ReadFramebufferSize(root);
     if (const auto show = root.OptionalField("show_diagnostic_window")) config.show_diagnostic_window = show->Bool();

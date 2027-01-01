@@ -71,10 +71,16 @@ class TextApp : public klvk::Application
         pipeline_ = gpu_.CreatePipeline({
             .vertex = shader_dir / "glyph.vert.slang",
             .fragment = shader_dir / "glyph.frag.slang",
-            .bindings = {{0, sizeof(GlyphVertex)}},
+            .bindings = {{.binding = 0, .stride = sizeof(GlyphVertex)}},
             .attributes =
-                {{0, 0, klvk::rhi::VertexFormat::Float2, offsetof(GlyphVertex, position)},
-                 {1, 0, klvk::rhi::VertexFormat::Float2, offsetof(GlyphVertex, uv)}},
+                {{.location = 0,
+                  .binding = 0,
+                  .format = klvk::rhi::VertexFormat::Float2,
+                  .offset = offsetof(GlyphVertex, position)},
+                 {.location = 1,
+                  .binding = 0,
+                  .format = klvk::rhi::VertexFormat::Float2,
+                  .offset = offsetof(GlyphVertex, uv)}},
             .textures = 1,
             .constant_bytes = sizeof(PushConstants),
             .blend = klvk::rhi::Blend::Straight,
@@ -211,7 +217,10 @@ class TextApp : public klvk::Application
             {
                 std::vector<klvk::rhi::R8Region> regions;
                 regions.reserve(glyphs.size());
-                for (const auto& glyph : glyphs) regions.push_back({glyph.offset, glyph.size, glyph.coverage});
+                for (const auto& glyph : glyphs)
+                {
+                    regions.push_back({.offset = glyph.offset, .size = glyph.size, .pixels = glyph.coverage});
+                }
                 gpu_.UploadR8(textures_[size_index_], regions);
             });
     }

@@ -43,21 +43,21 @@ std::optional<PngLayout> Layout(PixelFormat format)
     switch (format)
     {
     case R8:
-        return PngLayout{8, 0};
+        return PngLayout{.depth = 8, .type = 0};
     case RG8:
-        return PngLayout{8, 4};
+        return PngLayout{.depth = 8, .type = 4};
     case RGB8:
-        return PngLayout{8, 2};
+        return PngLayout{.depth = 8, .type = 2};
     case RGBA8:
-        return PngLayout{8, 6};
+        return PngLayout{.depth = 8, .type = 6};
     case R16:
-        return PngLayout{16, 0};
+        return PngLayout{.depth = 16, .type = 0};
     case RG16:
-        return PngLayout{16, 4};
+        return PngLayout{.depth = 16, .type = 4};
     case RGB16:
-        return PngLayout{16, 2};
+        return PngLayout{.depth = 16, .type = 2};
     case RGBA16:
-        return PngLayout{16, 6};
+        return PngLayout{.depth = 16, .type = 6};
     }
     return std::nullopt;
 }
@@ -101,7 +101,9 @@ std::optional<std::vector<u8>> EncodePng(const ImageInfo& info, std::span<const 
     const auto stride = size_t{width} * pixel;
     std::vector<u8> filtered;
     if (pixels.size() > filtered.max_size() - height || pixels.size() + height > std::numeric_limits<uLong>::max())
+    {
         return std::nullopt;
+    }
     filtered.resize(pixels.size() + height);
     std::vector<u8> current, previous;
     const bool swap = layout->depth == 16 && std::endian::native == std::endian::little;
@@ -132,7 +134,9 @@ std::optional<std::vector<u8>> EncodePng(const ImageInfo& info, std::span<const 
     if (compressed_size < length || compressed_size > filtered.max_size()) return std::nullopt;
     std::vector<u8> compressed(compressed_size);
     if (compress2(compressed.data(), &compressed_size, filtered.data(), length, Z_DEFAULT_COMPRESSION) != Z_OK)
+    {
         return std::nullopt;
+    }
     std::vector<u8> output{137, 80, 78, 71, 13, 10, 26, 10};
     std::vector<u8> header;
     AppendBigEndian(header, width);

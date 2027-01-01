@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "edt/math/matrix.hpp"
@@ -16,7 +17,7 @@ class DeviceContext;
 class OffscreenRenderTarget final : public RenderTarget
 {
 public:
-    enum class Attachments
+    enum class Attachments : std::uint8_t
     {
         ColorOnly,
         ColorDepthStencil

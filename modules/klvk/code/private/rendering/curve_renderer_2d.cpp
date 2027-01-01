@@ -21,7 +21,7 @@ struct CatmullRom
     {
     }
 
-    V Sample(float t) const { return constant + t * (linear + t * (quadratic + t * cubic)); }
+    [[nodiscard]] V Sample(float t) const { return constant + t * (linear + t * (quadratic + t * cubic)); }
 
     V constant;
     V linear;
@@ -43,12 +43,18 @@ CurveRenderer2d::CurveRenderer2d(rhi::Graphics& gpu, CompositeMode composite, rh
       pipeline_(gpu_.CreatePipeline({
           .vertex = gpu.GetApplication().GetShaderDir() / "klvk/curve2d.vert.slang",
           .fragment = gpu.GetApplication().GetShaderDir() / "klvk/curve2d.frag.slang",
-          .bindings = {{0, sizeof(Segment), true}},
+          .bindings = {{.binding = 0, .stride = sizeof(Segment), .instance = true}},
           .attributes =
-              {{0, 0, rhi::VertexFormat::Float2, offsetof(Segment, start)},
-               {1, 0, rhi::VertexFormat::Float2, offsetof(Segment, end)},
-               {2, 0, rhi::VertexFormat::Float4, offsetof(Segment, start_color)},
-               {3, 0, rhi::VertexFormat::Float4, offsetof(Segment, end_color)}},
+              {{.location = 0, .binding = 0, .format = rhi::VertexFormat::Float2, .offset = offsetof(Segment, start)},
+               {.location = 1, .binding = 0, .format = rhi::VertexFormat::Float2, .offset = offsetof(Segment, end)},
+               {.location = 2,
+                .binding = 0,
+                .format = rhi::VertexFormat::Float4,
+                .offset = offsetof(Segment, start_color)},
+               {.location = 3,
+                .binding = 0,
+                .format = rhi::VertexFormat::Float4,
+                .offset = offsetof(Segment, end_color)}},
           .constant_bytes = sizeof(Constants),
           .blend = composite == CompositeMode::Union ? rhi::Blend::Max : rhi::Blend::Premultiplied,
           .target = target,
@@ -134,11 +140,13 @@ void CurveRenderer2d::Append(std::span<const ControlPoint> points, const Mat3f& 
             const float t = static_cast<float>(j) / static_cast<float>(count);
             const auto position = positions.Sample(t);
             const auto color = colors.Sample(t);
-            segments_.push_back({previous, position, previous_color, color});
+            segments_.push_back(
+                {.start = previous, .end = position, .start_color = previous_color, .end_color = color});
             previous = position;
             previous_color = color;
         }
-        segments_.push_back({previous, c, previous_color, points[i + 1].color});
+        segments_.push_back(
+            {.start = previous, .end = c, .start_color = previous_color, .end_color = points[i + 1].color});
         a = b;
         b = c;
         c = d;
@@ -148,7 +156,10 @@ void CurveRenderer2d::Append(std::span<const ControlPoint> points, const Mat3f& 
 void CurveRenderer2d::Submit()
 {
     if (segments_.empty()) return;
-    const Constants constants{viewport_size_, thickness_, composite_ == CompositeMode::Union ? 1.f : 0.f};
+    const Constants constants{
+        .viewport_size = viewport_size_,
+        .thickness = thickness_,
+        .antialias = composite_ == CompositeMode::Union ? 1.f : 0.f};
     gpu_.SetPipeline(pipeline_);
     gpu_.SetConstants(std::as_bytes(std::span{&constants, 1}));
     stream_.UploadAndBind(0, std::as_bytes(std::span{segments_}));

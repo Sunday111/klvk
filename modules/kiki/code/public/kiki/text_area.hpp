@@ -23,7 +23,7 @@ private:
     Vec2f Measure(Context&) override;
     void Paint(Context&) override;
     void Wrap(Context&, float width);
-    size_t RowIndex(size_t position) const;
+    [[nodiscard]] size_t RowIndex(size_t position) const;
     size_t Hit(Context&, size_t row, float x) const;
     float Offset(Context&, size_t row, size_t position) const;
     bool Edit(Context&, Vec2f origin);

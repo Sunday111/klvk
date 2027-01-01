@@ -497,9 +497,13 @@ private:
         EnsureAv(av_write_trailer(format_context_), "container trailer writing");
         EnsureAv(avio_closep(&format_context_->pb), "output closing");
         if (output_.generated_path)
+        {
             diagnostic_output::kVideo.Install(temporary_path_, output_.path);
+        }
         else
+        {
             Filesystem::InstallFileAtomically(temporary_path_, output_.path);
+        }
         installed_ = true;
         encoding_finished_ = true;
         fmt::println(

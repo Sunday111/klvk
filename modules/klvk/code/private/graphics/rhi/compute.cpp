@@ -105,11 +105,13 @@ ComputePipeline::ComputePipeline(
     : state_(std::make_shared<State>(graphics, storage, bytes))
 {
     if (bytes % 4 || bytes > 128)
+    {
         throw std::invalid_argument("Compute constants must be 4-byte aligned and at most 128 bytes");
+    }
 #if KLVK_ENABLE_OPENGL
     if (state_->owner.IsOpenGL())
     {
-        state_->program = gl::BuildProgram(std::array{gl::ShaderStage{GL_COMPUTE_SHADER, shader}});
+        state_->program = gl::BuildProgram(std::array{gl::ShaderStage{.stage = GL_COMPUTE_SHADER, .path = shader}});
         if (bytes) gl::CreateBuffers(1, &state_->uniform);
         return;
     }
@@ -124,10 +126,14 @@ void ComputePipeline::Dispatch(Graphics& graphics, std::array<u32, 3> groups, st
 {
     auto& owner = graphics.GetApplication();
     if (!state_ || &owner != &state_->owner || constants.size() != state_->bytes)
+    {
         throw std::invalid_argument("Invalid compute pipeline or constants");
+    }
     const auto& limits = owner.GetCapabilities().limits.max_dispatch;
     for (size_t i = 0; i < groups.size(); ++i)
+    {
         if (!groups[i] || groups[i] > limits[i]) throw std::out_of_range("Invalid compute dispatch dimensions");
+    }
 #if KLVK_ENABLE_OPENGL
     if (owner.IsOpenGL())
     {

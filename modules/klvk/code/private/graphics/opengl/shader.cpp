@@ -55,7 +55,7 @@ GLuint CompileStage(const ShaderStage& stage)
     GetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
     if (!compiled)
     {
-        auto cleanup = edt::OnScopeLeave([&] { DeleteShader(shader); });
+        [[maybe_unused]] auto cleanup = edt::OnScopeLeave([&] { DeleteShader(shader); });
         ErrorHandling::ThrowWithMessage(
             "OpenGL compilation failed for '{}':\n{}",
             stage.path.string(),
@@ -105,9 +105,9 @@ GLuint BuildProgram(
     const std::filesystem::path& geometry)
 {
     const std::array stages{
-        ShaderStage{GL_VERTEX_SHADER, vertex},
-        ShaderStage{GL_FRAGMENT_SHADER, fragment},
-        ShaderStage{GL_GEOMETRY_SHADER, geometry}};
+        ShaderStage{.stage = GL_VERTEX_SHADER, .path = vertex},
+        ShaderStage{.stage = GL_FRAGMENT_SHADER, .path = fragment},
+        ShaderStage{.stage = GL_GEOMETRY_SHADER, .path = geometry}};
     return BuildProgram(std::span(stages).first(geometry.empty() ? 2 : 3));
 }
 }  // namespace klvk::gl

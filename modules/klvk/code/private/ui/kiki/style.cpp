@@ -1,5 +1,6 @@
 #include "klvk/kiki/style.hpp"
 
+#include <format>
 #include <nlohmann/json.hpp>
 #include <set>
 
@@ -66,38 +67,48 @@ KikiStyleSchema::KikiStyleSchema()
     Bind("rich_text.decoration_thickness", style::DecorationThickness);
 }
 
-void KikiStyleSchema::Register(std::string name, Setter setter)
+void KikiStyleSchema::Register(const std::string& name, Setter setter)
 {
     const size_t dot = name.find('.');
     if (!dot || dot == std::string::npos || dot + 1 == name.size() || name.find('.', dot + 1) != std::string::npos)
+    {
         throw std::invalid_argument("Expected a group.property style name");
+    }
     if (!groups_[name.substr(0, dot)].emplace(name.substr(dot + 1), std::move(setter)).second)
+    {
         throw std::invalid_argument("Duplicate style binding " + name);
+    }
 }
 
-void KikiStyleSchema::Bind(std::string name, kiki::StyleKey<kiki::Color> key)
+void KikiStyleSchema::Bind(const std::string& name, kiki::StyleKey<kiki::Color> key)
 {
     Bind(
-        std::move(name),
+        name,
         key,
         [](const Json& value)
         {
             if (!value.is_array() || (value.size() != 3 && value.size() != 4))
+            {
                 throw std::invalid_argument("Expected RGB or RGBA");
+            }
             for (const auto& channel : value)
+            {
                 if (!channel.is_number_unsigned() || channel.get<uint64_t>() > 255)
+                {
                     throw std::invalid_argument("Expected integer channels between 0 and 255");
+                }
+            }
             return kiki::Color{
-                value[0].get<uint8_t>(),
-                value[1].get<uint8_t>(),
-                value[2].get<uint8_t>(),
-                value.size() == 4 ? value[3].get<uint8_t>() : uint8_t{255}};
+                .r = value[0].get<uint8_t>(),
+                .g = value[1].get<uint8_t>(),
+                .b = value[2].get<uint8_t>(),
+                .a = value.size() == 4 ? value[3].get<uint8_t>() : uint8_t{255}};
         });
 }
-void KikiStyleSchema::Bind(std::string name, kiki::StyleKey<float> key)
+void KikiStyleSchema::Bind(const std::string& name, kiki::StyleKey<float> key)
 {
     Bind(
-        std::move(name),
+        name,
         key,
         [](const Json& value)
         {
@@ -130,7 +141,9 @@ kiki::Style KikiStyleSchema::Parse(std::string_view source, KikiStyleMode mode) 
             if (event == Json::parse_event_t::object_start) objects.emplace_back();
             if (event == Json::parse_event_t::object_end) objects.pop_back();
             if (event == Json::parse_event_t::key && !objects.back().insert(item.get<std::string>()).second)
+            {
                 throw std::invalid_argument("Duplicate style key " + item.dump());
+            }
             return true;
         });
     if (!data.is_object()) throw std::invalid_argument("Expected a style object");
@@ -143,22 +156,33 @@ kiki::Style KikiStyleSchema::Parse(std::string_view source, KikiStyleMode mode) 
         for (const auto& [key, value] : group.items())
         {
             auto it = bindings->second.find(key);
-            if (it == bindings->second.end()) throw std::invalid_argument("Unknown style property " + name + "." + key);
+            if (it == bindings->second.end())
+            {
+                throw std::invalid_argument(std::format("Unknown style property {}.{}", name, key));
+            }
             try
             {
                 it->second(result, value);
             }
             catch (const std::exception& error)
             {
-                throw std::invalid_argument(name + "." + key + ": " + error.what());
+                throw std::invalid_argument(std::format("{}.{}: {}", name, key, error.what()));
             }
         }
     }
     if (mode == KikiStyleMode::Complete)
+    {
         for (const auto& [name, group] : groups_)
+        {
             for (const auto& [key, setter] : group)
+            {
                 if (!data.contains(name) || !data.at(name).contains(key))
-                    throw std::invalid_argument("Missing style property " + name + "." + key);
+                {
+                    throw std::invalid_argument(std::format("Missing style property {}.{}", name, key));
+                }
+            }
+        }
+    }
     return result;
 }
 }  // namespace klvk

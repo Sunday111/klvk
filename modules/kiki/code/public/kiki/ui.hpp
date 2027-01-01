@@ -47,10 +47,10 @@ class Context
 {
     friend class Tree;
     friend class TextArea;
-    std::span<const detail::EditEvent> EditEvents() const;
-    bool WasFocused(uint64_t id) const;
-    Vec2f PressPosition() const;
-    Vec2f ReleasePosition() const;
+    [[nodiscard]] std::span<const detail::EditEvent> EditEvents() const;
+    [[nodiscard]] bool WasFocused(uint64_t id) const;
+    [[nodiscard]] Vec2f PressPosition() const;
+    [[nodiscard]] Vec2f ReleasePosition() const;
     struct State;
     std::unique_ptr<State> s;
     using View = std::string_view;
@@ -80,9 +80,13 @@ public:
     [[nodiscard]] T Get(const StyleKey<T>& key) const
     {
         for (auto* p = scope_; p; p = p->previous_)
+        {
             if (auto* local = p->style_.Find(key)) return *local;
+        }
         if (key.id_ < values_.size())
+        {
             if (auto* value = std::any_cast<T>(&values_[key.id_])) return *value;
+        }
         return key.fallback_;
     }
     [[nodiscard]] float Pixels(const StyleKey<float>& key) const { return Get(key) * Scale(); }
@@ -102,7 +106,7 @@ public:
     void SetClipboardHandlers(std::function<void(View)>, std::function<std::string()>);
     void SetClipboard(View);
     std::string Clipboard();
-    std::string SaveSettings() const;
+    [[nodiscard]] std::string SaveSettings() const;
     void LoadSettings(View);
     void Overlay(View);
     bool BeginWindow(View, WindowOptions = {}, bool* open = nullptr);
@@ -133,7 +137,9 @@ public:
         EditResult<T> result{current};
         View selected;
         for (auto& [name, value] : choices)
+        {
             if (value == current) selected = name;
+        }
         PushId(label);
         auto& title = combo_title_;
         title = Visible(label);
@@ -164,28 +170,28 @@ public:
     bool BeginModal(View);
     void CloseModal();
     void EndModal();
-    bool HasModal() const;
-    bool WantsMouse() const;
+    [[nodiscard]] bool HasModal() const;
+    [[nodiscard]] bool WantsMouse() const;
     // Floating and modal windows block the workspace beneath them, including drags begun over them.
-    bool OverlayCapturesMouse() const;
-    bool WantsKeyboard() const;
-    bool WantsText() const;
-    bool IsActive() const;
-    Vec2f MousePosition() const;
-    Vec2f MouseDelta() const;
-    Vec2f Scroll() const;
-    bool MouseDown(ButtonId) const;
-    bool MouseClicked(ButtonId) const;
-    bool MouseDoubleClicked(ButtonId) const;
-    bool KeyDown(Key) const;
-    bool KeyPressed(Key) const;
-    Vec2f Size() const;
-    Vec2f WindowPosition() const;
-    Vec2f WindowSize() const;
-    Vec2f Available() const;
-    Vec2f Measure(View) const;
-    float LineHeight() const;
-    float Scale() const;
+    [[nodiscard]] bool OverlayCapturesMouse() const;
+    [[nodiscard]] bool WantsKeyboard() const;
+    [[nodiscard]] bool WantsText() const;
+    [[nodiscard]] bool IsActive() const;
+    [[nodiscard]] Vec2f MousePosition() const;
+    [[nodiscard]] Vec2f MouseDelta() const;
+    [[nodiscard]] Vec2f Scroll() const;
+    [[nodiscard]] bool MouseDown(ButtonId) const;
+    [[nodiscard]] bool MouseClicked(ButtonId) const;
+    [[nodiscard]] bool MouseDoubleClicked(ButtonId) const;
+    [[nodiscard]] bool KeyDown(Key) const;
+    [[nodiscard]] bool KeyPressed(Key) const;
+    [[nodiscard]] Vec2f Size() const;
+    [[nodiscard]] Vec2f WindowPosition() const;
+    [[nodiscard]] Vec2f WindowSize() const;
+    [[nodiscard]] Vec2f Available() const;
+    [[nodiscard]] Vec2f Measure(View) const;
+    [[nodiscard]] float LineHeight() const;
+    [[nodiscard]] float Scale() const;
     void SetScale(float);
     void PushFontScale(float);
     void PopFontScale();
@@ -193,22 +199,22 @@ public:
     void NextColumn();
     void EndTable();
     void Image(TextureId, Vec2f, Vec2f = {0, 0}, Vec2f = {1, 1});
-    bool Hovered() const;
-    Vec2f Cursor() const;
+    [[nodiscard]] bool Hovered() const;
+    [[nodiscard]] Vec2f Cursor() const;
     void BeginChild(View, Vec2f);
     void EndChild();
-    Vec2f ScrollPosition() const;
+    [[nodiscard]] Vec2f ScrollPosition() const;
     void SetScrollPosition(Vec2f);
-    uint64_t Id(View) const;
+    [[nodiscard]] uint64_t Id(View) const;
     Rect Item(View);
-    float ItemWidth() const;
+    [[nodiscard]] float ItemWidth() const;
     Rect Reserve(float height);
     bool Interact(uint64_t, Rect);
     bool InteractRegions(uint64_t, std::span<const Rect>);
-    bool Held(uint64_t) const;
-    bool Focused(uint64_t) const;
-    bool Pressed(uint64_t) const;
-    bool Released(uint64_t) const;
+    [[nodiscard]] bool Held(uint64_t) const;
+    [[nodiscard]] bool Focused(uint64_t) const;
+    [[nodiscard]] bool Pressed(uint64_t) const;
+    [[nodiscard]] bool Released(uint64_t) const;
     void Focus(uint64_t);
     void TextFocus(bool);
     void Fill(Rect, Color);
@@ -217,15 +223,15 @@ public:
     void Label(Rect, View, Color);
     void Label(Rect r, View text) { Label(r, text, Get(style::Text)); }
     void DrawText(Rect, View, Color);
-    View Characters() const;
+    [[nodiscard]] View Characters() const;
 #include "edit.inl"
 private:
     Style defaults_, overrides_;
     const StyleScope* scope_{};
     std::vector<std::any> values_;
     void SetStyles(Style defaults, Style overrides);
-    float PixelSize() const;
-    float ItemHeight() const;
+    [[nodiscard]] float PixelSize() const;
+    [[nodiscard]] float ItemHeight() const;
     float ConstrainWidth(float width);
     void RestoreWidth(float limit);
     std::string combo_title_;

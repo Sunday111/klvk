@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <kiki/ui.hpp>
 #include <numeric>
 #include <sstream>
@@ -29,7 +30,7 @@ Rect Clip(Rect a, Rect b)
     }
     return c;
 }
-enum class Layer
+enum class Layer : std::uint8_t
 {
     Fixed,
     Floating,
@@ -44,7 +45,7 @@ struct Panel
     bool collapsed = false, save = true, visible = false;
     size_t begin{}, end{};
     bool autosize{};
-    bool Hit(Vec2f point) const
+    [[nodiscard]] bool Hit(Vec2f point) const
     {
         Rect bounds = area;
         if (collapsed) bounds.size.y() = title_height;
@@ -73,9 +74,13 @@ struct Buttons
         const auto i = static_cast<size_t>(k);
         if (i >= down.size()) return;
         if (v)
+        {
             pending[i] = pending[i] || !down[i];
+        }
         else
+        {
             pending_up[i] = true;
+        }
         down[i] = v;
     }
     void Advance()
@@ -130,12 +135,11 @@ struct Context::State
     bool Eligible() const { return !disabled.back() && (!modal || current == modal) && (!top || top == current); }
     void Raise(IdType id)
     {
-        auto it = std::find(order.begin(), order.end(), id);
+        auto it = std::ranges::find(order, id);
         if (it != order.end()) order.erase(it);
         // Hit testing and painting both follow this back-to-front order.
         const auto layer = panels.at(id).layer;
-        auto above =
-            std::find_if(order.begin(), order.end(), [&](IdType other) { return panels.at(other).layer > layer; });
+        auto above = std::ranges::find_if(order, [&](IdType other) { return panels.at(other).layer > layer; });
         order.insert(above, id);
     }
 };
@@ -184,10 +188,12 @@ void Context::Keyboard(Key k, bool down)
     const bool pressed = down && !KeyDown(k);
     s->keys.Set(k, down);
     if (pressed)
+    {
         s->pending_edits.push_back(
-            {k,
-             KeyDown(Key::LeftShift) || KeyDown(Key::RightShift),
-             KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl)});
+            {.key = k,
+             .shift = KeyDown(Key::LeftShift) || KeyDown(Key::RightShift),
+             .ctrl = KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl)});
+    }
 }
 void Context::Wheel(Vec2f v)
 {
@@ -198,7 +204,10 @@ void Context::Character(char32_t c)
     if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) || c < 32) return;
     const bool ctrl = KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl);
     if (s->pending_edits.empty() || s->pending_edits.back().key != Key::Count || s->pending_edits.back().ctrl != ctrl)
-        s->pending_edits.push_back({Key::Count, false, ctrl, s->pending_chars.size()});
+    {
+        s->pending_edits.push_back(
+            {.key = Key::Count, .shift = false, .ctrl = ctrl, .offset = s->pending_chars.size()});
+    }
     auto append = [this](unsigned n)
     {
         s->pending_chars.push_back(static_cast<char>(n));
@@ -356,7 +365,8 @@ float Context::LineHeight() const
 }
 Vec2f Context::Measure(View v) const
 {
-    return s->font ? s->font->Measure(v, PixelSize()) : Vec2f{float(v.size()) * PixelSize() * .6f, PixelSize()};
+    return s->font ? s->font->Measure(v, PixelSize())
+                   : Vec2f{static_cast<float>(v.size()) * PixelSize() * .6f, PixelSize()};
 }
 void Context::BeginFrame(Vec2f size, float dt)
 {
@@ -393,7 +403,9 @@ void Context::BeginFrame(Vec2f size, float dt)
     if (s->modal) s->top = s->modal;
     s->wheel_child = 0;
     for (auto& target : s->wheel_targets)
+    {
         if (target.window == s->top && target.area.Contains(s->pos)) s->wheel_child = target.child;
+    }
     s->wheel_targets.clear();
     s->mouse_capture = s->top || s->active;
     if (MouseClicked(ButtonId::Left))
@@ -427,16 +439,28 @@ const DrawList& Context::EndFrame()
     {
         auto& p = s->panels.at(id);
         if (p.visible)
+        {
             for (size_t j = p.begin; j < p.end; ++j)
+            {
                 if (s->owners[j] == id) std::swap(s->sorted[out++], s->draws[j]);
+            }
+        }
     }
     s->sorted.resize(out);
     if (!s->overlay.empty())
     {
         Vec2f wh = Measure(s->overlay) + Vec2f{16, 10};
-        Rect r{{s->size.x() - wh.x() - 12, 12}, wh};
-        s->sorted.push_back({r, r, Get(style::Panel)});
-        s->sorted.push_back({r, r, Get(style::Text), {}, {}, {}, s->overlay, PixelSize()});
+        Rect r{.position = {s->size.x() - wh.x() - 12, 12}, .size = wh};
+        s->sorted.push_back({.bounds = r, .clip = r, .color = Get(style::Panel)});
+        s->sorted.push_back(
+            {.bounds = r,
+             .clip = r,
+             .color = Get(style::Text),
+             .texture = {},
+             .uv0 = {},
+             .uv1 = {},
+             .text = s->overlay,
+             .pixel_size = PixelSize()});
         s->overlay.clear();
     }
     return s->sorted;
@@ -550,7 +574,7 @@ void Context::Emit(Rect r, Color c, View text, TextureId t, Vec2f a, Vec2f b)
         s->draws.emplace_back();
         s->owners.emplace_back();
     }
-    if (s->disabled.back()) c.a = static_cast<uint8_t>(c.a * Get(style::DisabledOpacity));
+    if (s->disabled.back()) c.a = static_cast<uint8_t>(static_cast<float>(c.a) * Get(style::DisabledOpacity));
     s->owners[s->count] = s->current;
     Draw& d = s->draws[s->count++];
     d.bounds = r;
@@ -581,16 +605,16 @@ void Context::Line(Vec2f start, Vec2f end, Color color, float width)
     Fill(bounds, color);
     if (s->count == count) return;
     auto& cmd = s->draws[count];
-    cmd.bounds = {start, end - start};
+    cmd.bounds = {.position = start, .size = end - start};
     cmd.line_width = width;
 }
 void Context::Border(Rect r, Color color, float width)
 {
     auto end = r.position + r.size;
-    Fill({r.position, {width, r.size.y()}}, color);
-    Fill({r.position, {r.size.x(), width}}, color);
-    Fill({{end.x() - width, r.position.y()}, {width, r.size.y()}}, color);
-    Fill({{r.position.x(), end.y() - width}, {r.size.x(), width}}, color);
+    Fill({.position = r.position, .size = {width, r.size.y()}}, color);
+    Fill({.position = r.position, .size = {r.size.x(), width}}, color);
+    Fill({.position = {end.x() - width, r.position.y()}, .size = {width, r.size.y()}}, color);
+    Fill({.position = {r.position.x(), end.y() - width}, .size = {r.size.x(), width}}, color);
 }
 namespace
 {
@@ -608,14 +632,17 @@ void Context::Label(Rect r, View text, Color color)
 {
     if (text.empty()) return;
     auto padding = Pixels(style::LabelPadding);
-    DrawText({{r.position.x() + padding, r.position.y()}, {r.size.x() - padding, r.size.y()}}, text, color);
+    DrawText(
+        {.position = {r.position.x() + padding, r.position.y()}, .size = {r.size.x() - padding, r.size.y()}},
+        text,
+        color);
 }
 void Context::DrawText(Rect r, View text, Color color)
 {
     if (text.empty()) return;
     float pad = std::max(0.f, (r.size.y() - Measure(text).y()) * .5f);
     Vec2f delta{0, pad};
-    Emit({r.position + delta, r.size - delta}, color, text);
+    Emit({.position = r.position + delta, .size = r.size - delta}, color, text);
 }
 bool Context::BeginWindow(View name, WindowOptions options, bool* open)
 {
@@ -637,9 +664,13 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     {
         p.area.position = options.position;
         if (!options.autosize || created || options.reset)
+        {
             p.area.size = options.size;
+        }
         else
+        {
             p.area.size.x() = options.size.x();
+        }
     }
     auto& r = p.area;
     const float h = LineHeight(), pad = Pixels(style::WindowPadding);
@@ -658,12 +689,12 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     s->layout = {};
     auto& l = s->layout;
     l.panel = &p;
-    l.clip = {{}, s->size};
+    l.clip = {.position = {}, .size = s->size};
     p.title_height = h;
     s->chrome = true;
-    Rect bar{r.position, {r.size.x(), h}};
-    Rect close{bar.position + Vec2f{bar.size.x() - h, 0}, {h, h}};
-    Rect toggle{bar.position, {h, h}};
+    Rect bar{.position = r.position, .size = {r.size.x(), h}};
+    Rect close{.position = bar.position + Vec2f{bar.size.x() - h, 0}, .size = {h, h}};
+    Rect toggle{.position = bar.position, .size = {h, h}};
     Rect title = bar;
     title.position.x() += h;
     title.size.x() -= open ? 2 * h : h;
@@ -689,7 +720,10 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     if (layer != Layer::Fixed)
     {
         const float depth = Pixels(style::WindowShadowSize);
-        if (depth > 0) Fill({box.position + Vec2f{depth * .5f, depth}, box.size}, Get(style::WindowShadow));
+        if (depth > 0)
+        {
+            Fill({.position = box.position + Vec2f{depth * .5f, depth}, .size = box.size}, Get(style::WindowShadow));
+        }
     }
     Fill(box, Get(style::Panel));
     if (options.title)
@@ -702,17 +736,19 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     if (!p.collapsed && !options.fixed && !options.autosize)
     {
         const float grip = Pixels(style::ResizeGrip);
-        Rect corner{r.position + r.size - Vec2f{grip, grip}, {grip, grip}};
+        Rect corner{.position = r.position + r.size - Vec2f{grip, grip}, .size = {grip, grip}};
         Interact(resize, corner);
         if (Pressed(resize)) s->offset = s->click - r.size;
         Fill(corner, Hovered() ? Get(style::Accent) : Get(style::Field));
     }
     if (layer != Layer::Fixed) Border(box, Get(style::WindowBorder), Pixels(style::WindowBorderWidth));
     Vec2f inset{pad, pad + (options.title ? h : 0.f)};
-    l.clip = Clip(l.clip, {r.position + inset, r.size - inset - Vec2f{pad, pad}});
+    l.clip = Clip(l.clip, {.position = r.position + inset, .size = r.size - inset - Vec2f{pad, pad}});
     if (!s->wheel_child && !p.collapsed && s->Eligible() && l.clip.Contains(s->pos) && !KeyDown(Key::LeftCtrl) &&
         !KeyDown(Key::RightCtrl))
+    {
         p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * h * 3, 0.f, p.overflow.y());
+    }
     if (!p.collapsed && p.overflow.y() > 0 && l.clip.size.y() > 0)
     {
         float height = l.clip.size.y();
@@ -720,13 +756,15 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         const float scrollbar = Pixels(style::ScrollbarWidth);
         auto scroll_id = Id("#scroll");
         Rect thumb{
-            l.clip.position + Vec2f{l.clip.size.x() - scrollbar, p.scroll.y() * length / height},
-            {scrollbar, length}};
+            .position = l.clip.position + Vec2f{l.clip.size.x() - scrollbar, p.scroll.y() * length / height},
+            .size = {scrollbar, length}};
         Interact(scroll_id, thumb);
         if (Pressed(scroll_id)) s->offset = s->click - thumb.position;
         if (Held(scroll_id))
+        {
             p.scroll.y() =
                 std::clamp((s->pos.y() - s->offset.y() - l.clip.position.y()) * height / length, 0.f, p.overflow.y());
+        }
         l.clip.size.x() = std::max(0.f, l.clip.size.x() - scrollbar);
     }
     s->chrome = false;
@@ -743,9 +781,11 @@ void Context::EndWindow()
     {
         auto content = l.bottom - l.origin;
         if (p.autosize)
+        {
             p.area.size.y() = std::min(
                 s->size.y(),
                 l.clip.position.y() - p.area.position.y() + content.y() + Pixels(style::WindowPadding));
+        }
         p.overflow.y() = std::max(0.f, l.occupied - l.origin.y() - l.clip.size.y());
         p.scroll.y() = std::min(p.scroll.y(), p.overflow.y());
         if (p.overflow.y() > 0)
@@ -753,9 +793,9 @@ void Context::EndWindow()
             auto h = l.clip.size.y();
             l.clip.size.x() += Pixels(style::ScrollbarWidth);
             Fill(
-                {l.clip.position +
-                     Vec2f{l.clip.size.x() - Pixels(style::ScrollbarWidth), p.scroll.y() * h / content.y()},
-                 {std::max(0.f, Pixels(style::ScrollbarWidth) - Scale()), h * h / content.y()}},
+                {.position = l.clip.position +
+                             Vec2f{l.clip.size.x() - Pixels(style::ScrollbarWidth), p.scroll.y() * h / content.y()},
+                 .size = {std::max(0.f, Pixels(style::ScrollbarWidth) - Scale()), h * h / content.y()}},
                 Get(style::Hover));
         }
     }
@@ -816,9 +856,11 @@ Rect Context::Place(Vec2f size)
     if (s->width < 0) size.x() = Available().x();
     s->width = 0;
     if (size.x() > Available().x() && l.cursor.x() > l.origin.x() && s->table_depth == 0)
+    {
         l.cursor = {l.origin.x(), l.bottom.y()};
+    }
     size.x() = std::min(size.x(), Available().x());
-    l.last = {l.cursor, size};
+    l.last = {.position = l.cursor, .size = size};
     l.occupied = std::max(l.occupied, l.cursor.y() + size.y());
     l.bottom.y() = std::max(l.bottom.y(), l.cursor.y() + size.y() + Pixels(style::RowGap));
     l.cursor = {l.origin.x(), l.bottom.y()};
@@ -911,7 +953,7 @@ EditResult<bool> Context::Checkbox(View name, bool value)
     auto id = Id(name);
     bool clicked = Interact(id, r);
     if (clicked) value = !value;
-    Rect icon{r.position, {r.size.y(), r.size.y()}};
+    Rect icon{.position = r.position, .size = {r.size.y(), r.size.y()}};
     Fill(icon, value ? Get(style::Accent) : Hovered() || Focused(id) ? Get(style::Hover) : Get(style::Field));
     if (value)
     {
@@ -923,7 +965,7 @@ EditResult<bool> Context::Checkbox(View name, bool value)
     r.position.x() += LineHeight();
     r.size.x() -= LineHeight();
     Label(r, Visible(name), Get(style::Text));
-    return {value, clicked, clicked, clicked, false};
+    return {.value = value, .changed = clicked, .began = clicked, .committed = clicked, .cancelled = false};
 }
 bool Context::Radio(View name, bool selected)
 {
@@ -936,7 +978,7 @@ bool Context::Header(View name, bool initial)
     auto r = Item(name);
     if (Interact(id, r)) expanded = !expanded;
     Fill(r, Hovered() || Focused(id) ? Get(style::Hover) : Get(style::Bar));
-    Chevron(*this, {r.position, {Pixels(style::HeaderIndent), r.size.y()}}, expanded);
+    Chevron(*this, {.position = r.position, .size = {Pixels(style::HeaderIndent), r.size.y()}}, expanded);
     r.position.x() += Pixels(style::HeaderIndent);
     r.size.x() -= Pixels(style::HeaderIndent);
     Label(r, Visible(name), Get(style::Text));
@@ -1049,7 +1091,7 @@ void Context::EndTable()
 }
 void Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
 {
-    Emit(Place(size), {255, 255, 255}, {}, texture, a, b);
+    Emit(Place(size), {.r = 255, .g = 255, .b = 255}, {}, texture, a, b);
 }
 void Context::BeginChild(View name, Vec2f size)
 {
@@ -1061,9 +1103,11 @@ void Context::BeginChild(View name, Vec2f size)
     auto& l = s->layout;
     l.panel = &p;
     l.clip = Clip(r, l.clip);
-    if (p.overflow.y() > 0) s->wheel_targets.push_back({s->current, s->ids.back(), l.clip});
+    if (p.overflow.y() > 0) s->wheel_targets.push_back({.window = s->current, .child = s->ids.back(), .area = l.clip});
     if (s->wheel_child == s->ids.back() && s->Eligible() && l.clip.Contains(s->pos))
+    {
         p.scroll.y() = std::clamp(p.scroll.y() - s->wheel.y() * LineHeight() * 3, 0.f, p.overflow.y());
+    }
     l.origin = l.bottom = l.cursor = r.position - p.scroll;
     l.occupied = l.origin.y();
     l.limit = l.origin + size;
@@ -1129,13 +1173,17 @@ void Context::LoadSettings(View text)
             Panel p;
             Rect& r = p.area;
             if (!(in >> r.position.x() >> r.position.y() >> r.size.x() >> r.size.y() >> p.collapsed >> p.scroll.y()))
+            {
                 return;
+            }
             p.overflow.y() = std::max(0.f, p.scroll.y());
             s->panels[id] = p;
             s->Raise(id);
         }
         else
+        {
             return;
+        }
     }
 }
 }  // namespace kiki

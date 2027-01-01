@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <kiki/draw.hpp>
 #include <optional>
@@ -12,7 +13,7 @@ namespace kiki
 {
 class Context;
 
-enum class Dock
+enum class Dock : std::uint8_t
 {
     Left,
     Right,
@@ -25,7 +26,7 @@ class DockSpace
 {
 public:
     explicit DockSpace(std::string_view id);
-    void Register(std::string title, Dock home);
+    void Register(const std::string& title, Dock home);
     void Reset();
     // Register all panels before loading. Unknown panels are ignored.
     [[nodiscard]] bool LoadLayout(std::string_view text);
@@ -40,7 +41,7 @@ private:
     {
         std::string name, window;
         Dock side, home;
-        Rect floating{{40, 80}, {295, 320}};
+        Rect floating{.position = {40, 80}, .size = {295, 320}};
         bool place = true;
     };
     struct Drag

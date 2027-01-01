@@ -97,10 +97,10 @@ class ComputeShaderApp : public klvk::Application
         points.blend = rhi::Blend::StraightReplaceAlpha;
         bodies_pipeline_ = graphics_.CreatePipeline(points);
         points.vertex = directory / "particles.vert.slang";
-        points.bindings = {{0, sizeof(Particle)}};
+        points.bindings = {{.binding = 0, .stride = sizeof(Particle)}};
         points.attributes = {
-            {0, 0, rhi::VertexFormat::Float4, offsetof(Particle, position)},
-            {1, 0, rhi::VertexFormat::Float4, offsetof(Particle, velocity)}};
+            {.location = 0, .binding = 0, .format = rhi::VertexFormat::Float4, .offset = offsetof(Particle, position)},
+            {.location = 1, .binding = 0, .format = rhi::VertexFormat::Float4, .offset = offsetof(Particle, velocity)}};
         points.vertex_defines = {rhi::VertexDefine::Load(directory / "particles.shader.json", "COLOR_FUNCTION")};
         color_function_ = points.vertex_defines.front().value;
         particles_desc_ = std::move(points);

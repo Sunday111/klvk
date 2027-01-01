@@ -28,7 +28,17 @@ namespace klvk
 {
 namespace
 {
-using namespace kiki_detail;
+#if KLVK_ENABLE_OPENGL
+using kiki_detail::GlAtlas;
+using kiki_detail::GlQuads;
+using kiki_detail::GlSampler;
+#endif
+using kiki_detail::Batch;
+using kiki_detail::Binding;
+using kiki_detail::Mode;
+using kiki_detail::Quad;
+using kiki_detail::ScissorRect;
+using kiki_detail::Vec2f;
 
 char32_t Decode(std::string_view& text)
 {
@@ -46,7 +56,9 @@ char32_t Decode(std::string_view& text)
     }
     if ((count == 2 && code < 0x800) || (count == 3 && code < 0x10000) || (code >= 0xd800 && code <= 0xdfff) ||
         code > 0x10ffff)
+    {
         return U'\ufffd';
+    }
     return code;
 }
 
@@ -181,10 +193,10 @@ struct Clip
     [[nodiscard]] ScissorRect Scissor() const
     {
         return {
-            static_cast<i32>(min.x()),
-            static_cast<i32>(min.y()),
-            static_cast<u32>(max.x() - min.x()),
-            static_cast<u32>(max.y() - min.y())};
+            .x = static_cast<i32>(min.x()),
+            .y = static_cast<i32>(min.y()),
+            .width = static_cast<u32>(max.x() - min.x()),
+            .height = static_cast<u32>(max.y() - min.y())};
     }
 
     bool Trim(Quad& quad) const
@@ -217,8 +229,8 @@ std::optional<Clip> Intersect(const kiki::Rect& rect, Vec2f extent)
     if (!(rect.size.x() > 0.f && rect.size.y() > 0.f)) return std::nullopt;
     const Vec2f end = rect.position + rect.size;
     const Clip clip{
-        {std::max(0.f, std::floor(rect.position.x())), std::max(0.f, std::floor(rect.position.y()))},
-        {std::min(extent.x(), std::ceil(end.x())), std::min(extent.y(), std::ceil(end.y()))}};
+        .min = {std::max(0.f, std::floor(rect.position.x())), std::max(0.f, std::floor(rect.position.y()))},
+        .max = {std::min(extent.x(), std::ceil(end.x())), std::min(extent.y(), std::ceil(end.y()))}};
     if (clip.max.x() <= clip.min.x() || clip.max.y() <= clip.min.y()) return std::nullopt;
     return clip;
 }
@@ -290,7 +302,10 @@ struct KikiRenderer::State
     void Add(ScissorRect scissor, Binding descriptor, Quad quad)
     {
         if (batches.empty() || batches.back().descriptor != descriptor || batches.back().scissor != scissor)
-            batches.push_back({scissor, descriptor, static_cast<u32>(quads.size()), 0});
+        {
+            batches.push_back(
+                {.scissor = scissor, .descriptor = descriptor, .first = static_cast<u32>(quads.size()), .count = 0});
+        }
         ++batches.back().count;
         quads.push_back(quad);
     }
@@ -310,18 +325,25 @@ struct KikiRenderer::State
                 {
                     origin += position;
                     Quad quad{
-                        {std::round(origin.x()), std::round(origin.y())},
-                        {dimensions.x(), 0},
-                        {0, dimensions.y()},
-                        uv0,
-                        uv1,
-                        command.color,
-                        Mode::Glyph};
+                        .origin = {std::round(origin.x()), std::round(origin.y())},
+                        .horizontal = {dimensions.x(), 0},
+                        .vertical = {0, dimensions.y()},
+                        .uv_min = uv0,
+                        .uv_max = uv1,
+                        .color = command.color,
+                        .mode = Mode::Glyph};
                     if (clip->Trim(quad)) Add(full_scissor, atlas.binding, quad);
                 });
             return;
         }
-        Quad quad{position, {size.x(), 0}, {0, size.y()}, command.uv0, command.uv1, command.color, Mode::Solid};
+        Quad quad{
+            .origin = position,
+            .horizontal = {size.x(), 0},
+            .vertical = {0, size.y()},
+            .uv_min = command.uv0,
+            .uv_max = command.uv1,
+            .color = command.color,
+            .mode = Mode::Solid};
         Binding descriptor = batches.empty() ? ForSize(16.f).binding : batches.back().descriptor;
         if (command.line_width > 0.f)
         {
@@ -405,7 +427,9 @@ kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSam
 void KikiRenderer::UnregisterTexture(kiki::TextureId id)
 {
     if (auto node = state_->images.extract(id.value))
+    {
         state_->retired[state_->last_slot].push_back(std::move(node.mapped()));
+    }
 }
 
 size_t KikiRenderer::GetQuadCount() const noexcept
@@ -428,7 +452,7 @@ void KikiRenderer::Upload(const kiki::DrawList& commands)
     s.batches.clear();
     s.extent = s.app.GetUi().Size();
     if (commands.empty() || s.extent.x() <= 0.f || s.extent.y() <= 0.f) return;
-    s.full_scissor = Clip{{}, s.extent}.Scissor();
+    s.full_scissor = Clip{.min = {}, .max = s.extent}.Scissor();
     for (const auto& command : commands) s.Build(command);
     if (s.quads.empty()) return;
 #if KLVK_ENABLE_OPENGL

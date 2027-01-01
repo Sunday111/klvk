@@ -13,7 +13,13 @@ struct Pass
     u32 x, y, dx, dy;
 };
 constexpr std::array<Pass, 7> kAdam7{
-    {{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}}};
+    {{.x = 0, .y = 0, .dx = 8, .dy = 8},
+     {.x = 4, .y = 0, .dx = 8, .dy = 8},
+     {.x = 0, .y = 4, .dx = 4, .dy = 8},
+     {.x = 2, .y = 0, .dx = 4, .dy = 4},
+     {.x = 0, .y = 2, .dx = 2, .dy = 4},
+     {.x = 1, .y = 0, .dx = 2, .dy = 2},
+     {.x = 0, .y = 1, .dx = 1, .dy = 2}}};
 
 int Paeth(int a, int b, int c)
 {
@@ -59,7 +65,7 @@ struct PngHeader
     u32 channels;
     Bytes palette, transparency;
 
-    PixelFormat Format() const
+    [[nodiscard]] PixelFormat Format() const
     {
         using enum PixelFormat;
         const bool alpha = type == 4 || type == 6 || !transparency.empty();
@@ -78,9 +84,13 @@ struct PngHeader
             visit(p, count, bytes, 1 + (height - p.y - 1) / p.dy);
         };
         if (interlaced)
+        {
             for (auto p : kAdam7) pass(p);
+        }
         else
+        {
             pass({0, 0, 1, 1});
+        }
     }
 
     void Expand(Bytes row, u32 count, u8* dst, size_t stride) const
@@ -116,16 +126,24 @@ struct PngHeader
                 const auto v = sample();
                 if (transparent && key.Big16() != v) transparent = false;
                 if (depth == 16)
+                {
                     Store16(out + 2 * c, v);
+                }
                 else
+                {
                     out[c] = static_cast<u8>(v * 255u / ((1u << depth) - 1));
+                }
             }
             if (!transparency.empty())
             {
                 if (depth == 16)
+                {
                     Store16(out + 2 * channels, transparent ? 0 : 65535);
+                }
                 else
+                {
                     out[channels] = transparent ? 0 : 255;
+                }
             }
         }
     }
@@ -251,7 +269,9 @@ DecodedImage Png(Reader in, Request request)
             return result;
         }
         else
+        {
             Require((tag[0] & 32) != 0);
+        }
     }
 }
 }  // namespace klvk::image

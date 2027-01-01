@@ -89,8 +89,13 @@ class Egl
         auto candidate = get_display(platform, device, nullptr);
         if (!candidate || !initialize(candidate, nullptr, nullptr)) return false;
         display = candidate;
-        constexpr EGLint options[]{EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE};
-        constexpr EGLint attributes[]{
+        constexpr std::array<EGLint, 5> options{
+            EGL_SURFACE_TYPE,
+            EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE,
+            EGL_OPENGL_BIT,
+            EGL_NONE};
+        constexpr std::array<EGLint, 7> attributes{
             EGL_CONTEXT_MAJOR_VERSION,
             4,
             EGL_CONTEXT_MINOR_VERSION,
@@ -100,9 +105,9 @@ class Egl
             EGL_NONE};
         EGLConfig config{};
         EGLint count{};
-        if (bind_api(api) && choose_config(display, options, &config, 1, &count) && count)
+        if (bind_api(api) && choose_config(display, options.data(), &config, 1, &count) && count)
         {
-            context = create(display, config, nullptr, attributes);
+            context = create(display, config, nullptr, attributes.data());
             if (context && make_current(display, nullptr, nullptr, context))
             {
                 try
@@ -113,7 +118,7 @@ class Egl
                 }
                 catch (const std::runtime_error& error)
                 {
-                    failures += "\n";
+                    failures += '\n';
                     failures += error.what();
                 }
             }
@@ -142,16 +147,24 @@ public:
                 {
                     const auto* extensions = info(device, EGL_EXTENSIONS);
                     if (extensions && std::string_view(extensions).contains("EGL_MESA_device_software"))
+                    {
                         software.push_back(device);
+                    }
                     else if (!software_only && Try(EGL_PLATFORM_DEVICE_EXT, device, validate, failures))
+                    {
                         return;
+                    }
                 }
             }
         }
         if (!software_only && Try(EGL_PLATFORM_SURFACELESS_MESA, nullptr, validate, failures)) return;
         if (!hardware_only)
+        {
             for (auto device : software)
+            {
                 if (Try(EGL_PLATFORM_DEVICE_EXT, device, validate, failures)) return;
+            }
+        }
         if (software_only && Try(EGL_PLATFORM_SURFACELESS_MESA, nullptr, validate, failures)) return;
         throw std::runtime_error("Unable to create a compatible EGL OpenGL 4.5 core context" + failures);
     }
@@ -190,7 +203,9 @@ rhi::FormatSupport FormatProperties(GLenum format)
             static_cast<GLsizei>(samples.size()),
             samples.data());
         for (auto n : samples)
+        {
             if (n > 0 && (n & (n - 1)) == 0) result.sample_counts |= static_cast<u32>(n);
+        }
     }
     return result;
 }
@@ -223,7 +238,9 @@ struct Context::State
         if (extent == size && framebuffer) return;
         if (!extent.x() || !extent.y() || extent.Max() > Limit(GL_MAX_TEXTURE_SIZE) ||
             extent.Max() > Limit(GL_MAX_RENDERBUFFER_SIZE))
+        {
             throw std::runtime_error("Invalid OpenGL framebuffer dimensions");
+        }
         Release();
         const auto dimensions = extent.Cast<GLsizei>();
         CreateTextures(GL_TEXTURE_2D, 1, &color);
@@ -235,7 +252,9 @@ struct Context::State
         NamedFramebufferRenderbuffer(framebuffer, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
         if (!framebuffer || !depth || !color ||
             CheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
             throw std::runtime_error("Incomplete OpenGL frame target");
+        }
         size = extent;
     }
 };
@@ -254,7 +273,9 @@ Context::Context(
         const u32 major = Limit(GL_MAJOR_VERSION);
         if (major < 4 || (major == 4 && Limit(GL_MINOR_VERSION) < 5) ||
             !(Limit(GL_CONTEXT_PROFILE_MASK) & GL_CONTEXT_CORE_PROFILE_BIT))
+        {
             throw std::runtime_error("OpenGL 4.5 Core is required");
+        }
         const auto caps = Capabilities();
         if (hardware_only && caps.software) throw std::runtime_error(caps.name + " is a software renderer");
         if (software_only && !caps.software) throw std::runtime_error(caps.name + " is a hardware renderer");
@@ -357,10 +378,12 @@ std::vector<std::byte> Context::Readback()
     BindBuffer(GL_PIXEL_PACK_BUFFER, pack);
     BindFramebuffer(GL_READ_FRAMEBUFFER, old);
     for (size_t i = 0; i < size.y() / 2; ++i)
+    {
         std::swap_ranges(
             result.data() + stride * i,
             result.data() + stride * (i + 1),
             result.data() + stride * (size.y() - 1 - i));
+    }
     return result;
 }
 
@@ -378,7 +401,10 @@ bool Context::Software() const
 
 rhi::DeviceCapabilities Context::Capabilities() const
 {
-    using namespace rhi;
+    using rhi::Backend;
+    using rhi::DeviceCapabilities;
+    using rhi::Feature;
+    using rhi::Format;
     DeviceCapabilities caps;
     caps.backend = Backend::OpenGL;
     caps.software = Software();

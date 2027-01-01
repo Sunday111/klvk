@@ -16,7 +16,9 @@ DescriptorSets Samplers(DeviceContext& device, u32 count)
 {
     DescriptorSets::Builder builder(device);
     for (u32 i = 0; i < count; ++i)
+    {
         builder.Binding(i, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment);
+    }
     return builder.Build();
 }
 #endif
@@ -92,7 +94,9 @@ NativeBuffer NativeBuffer::Storage(Graphics& graphics, const Buffer& buffer)
 {
     if (!buffer.state_ || buffer.state_->owner != &graphics.GetApplication() ||
         buffer.state_->usage != BufferUsage::StorageVertex)
+    {
         throw std::invalid_argument("Expected a storage buffer from this application");
+    }
     NativeBuffer result{};
     result.lifetime = buffer.state_;
 #if KLVK_ENABLE_VULKAN
@@ -109,7 +113,9 @@ Buffer Graphics::CreateBuffer(BufferUsage usage, size_t bytes)
     if (!bytes) throw std::invalid_argument("Buffer size must be positive");
     if (usage == BufferUsage::StorageVertex && (!state_->app.GetResolution().Enabled(Feature::Compute) ||
                                                 bytes > state_->app.GetCapabilities().limits.max_storage_range))
+    {
         throw std::invalid_argument("Storage buffer exceeds device capability or compute is disabled");
+    }
     Buffer result;
     auto& b = *(result.state_ = std::make_shared<Buffer::State>());
     b.owner = &state_->app;
@@ -135,10 +141,14 @@ Buffer Graphics::CreateBuffer(BufferUsage usage, size_t bytes)
 Texture Graphics::CreateTexture(edt::Vec2<u32> size, std::span<const u8> pixels, bool grayscale)
 {
     if (std::max(size.x(), size.y()) > state_->app.GetCapabilities().limits.max_texture_size)
+    {
         throw std::invalid_argument("Texture exceeds maximum device size");
+    }
     const auto count = static_cast<u64>(size.x()) * size.y();
     if (!count || pixels.size() % (grayscale ? 1 : 4) || pixels.size() / (grayscale ? 1 : 4) != count)
+    {
         throw std::invalid_argument("Pixel data size does not match texture extent");
+    }
     Texture result;
     auto& t = *(result.state_ = std::make_shared<Texture::State>());
     t.owner = &state_->app;
@@ -192,7 +202,9 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
     if (regions.empty()) return;
     auto& app = state_->app;
     if (!texture.state_ || texture.state_->owner != &app || !texture.state_->grayscale || state_->target)
+    {
         throw std::invalid_argument("Expected an R8 texture outside a render pass");
+    }
     auto& t = *texture.state_;
     size_t total = 0;
     for (const auto& region : regions)
@@ -201,7 +213,9 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
         if (!width || !height || width > t.size.x() || height > t.size.y() || region.offset.x() > t.size.x() - width ||
             region.offset.y() > t.size.y() - height || region.pixels.size() != static_cast<size_t>(width) * height ||
             region.pixels.size() > SIZE_MAX - total)
+        {
             throw std::invalid_argument("Invalid R8 region");
+        }
         total += region.pixels.size();
     }
 #if KLVK_ENABLE_OPENGL
@@ -209,6 +223,7 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
     {
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 1);
         for (const auto& region : regions)
+        {
             gl::TextureSubImage2D(
                 t.name,
                 0,
@@ -219,6 +234,7 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
                 GL_RED,
                 GL_UNSIGNED_BYTE,
                 region.pixels.data());
+        }
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
         return;
     }
@@ -237,18 +253,20 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
     if (slot.next_staging == slot.staging.size()) slot.staging.emplace_back();
     auto& staging = slot.staging[slot.next_staging++];
     if (!staging || staging->GetSize() < total)
+    {
         staging = std::make_shared<GpuBuffer>(
             app.Vulkan().GetDeviceContext(),
             vk::BufferUsageFlagBits::eTransferSrc,
             std::max<size_t>(4096, total),
             GpuBufferHostAccess::SequentialWrite);
+    }
     size_t offset = 0;
     std::vector<klvk::Texture::RegionUpdate> copies;
     copies.reserve(regions.size());
     for (const auto& region : regions)
     {
         staging->Write(std::as_bytes(region.pixels), offset);
-        copies.push_back({offset, region.offset, region.size});
+        copies.push_back({.buffer_offset = offset, .offset = region.offset, .size = region.size});
         offset += region.pixels.size();
     }
     app.RetainForFrame(staging);

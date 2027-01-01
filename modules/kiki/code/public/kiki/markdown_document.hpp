@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -7,7 +8,7 @@
 
 namespace kiki
 {
-enum class MarkdownKind
+enum class MarkdownKind : std::uint8_t
 {
     Paragraph,
     Heading,

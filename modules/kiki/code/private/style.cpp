@@ -16,9 +16,13 @@ size_t detail::NextStyleId() noexcept
 Style::Entries& Style::Edit()
 {
     if (!entries_)
+    {
         entries_ = std::make_shared<Entries>();
+    }
     else if (entries_.use_count() != 1)
+    {
         entries_ = std::make_shared<Entries>(*entries_);
+    }
     return *entries_;
 }
 
@@ -27,9 +31,13 @@ void Style::Assign(Entry entry)
     auto& entries = Edit();
     auto it = std::ranges::find(entries, entry.id, &Entry::id);
     if (it == entries.end())
+    {
         entries.push_back(std::move(entry));
+    }
     else
+    {
         *it = std::move(entry);
+    }
 }
 void Style::Erase(size_t id)
 {
@@ -46,26 +54,36 @@ bool Style::SameLayout(const Style& other) const
 {
     if (entries_ == other.entries_) return true;
     if (entries_)
+    {
         for (auto& e : *entries_)
+        {
             if (e.equal_layout)
             {
                 auto value = other.Find(e.id);
                 if (!value || !e.equal_layout(e.value, *value)) return false;
             }
+        }
+    }
     if (other.entries_)
+    {
         for (auto& e : *other.entries_)
+        {
             if (e.equal_layout && !Find(e.id)) return false;
+        }
+    }
     return true;
 }
 
 void Style::Apply(std::vector<std::any>& values) const
 {
     if (entries_)
+    {
         for (auto& e : *entries_)
         {
             if (e.id >= values.size()) values.resize(e.id + 1);
             values[e.id] = e.value;
         }
+    }
 }
 
 void Context::SetDefaultStyle(Style style)

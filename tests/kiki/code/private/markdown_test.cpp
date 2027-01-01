@@ -26,7 +26,7 @@ void Check(bool condition, const char* message)
 struct FixedFont final : kiki::Font
 {
     size_t calls{};
-    Vec2f Measure(std::string_view text, float size) override
+    kiki::Vec2f Measure(std::string_view text, float size) override
     {
         ++calls;
         return {static_cast<float>(text.size()) * size / 2.f, size};
@@ -38,8 +38,8 @@ void TestStyles()
     struct Marker final : kiki::Widget
     {
         explicit Marker(kiki::StyleKey<unsigned> key) : key_(key) {}
-        Vec2f Measure(Context& ui) override { return {static_cast<float>(ui.Get(key_)), ui.LineHeight()}; }
-        void Paint(Context& ui) override
+        kiki::Vec2f Measure(kiki::Context& ui) override { return {static_cast<float>(ui.Get(key_)), ui.LineHeight()}; }
+        void Paint(kiki::Context& ui) override
         {
             size = ui.Get(key_);
             color = ui.Get(kiki::style::Text);
@@ -49,12 +49,11 @@ void TestStyles()
         unsigned size{};
         kiki::Color color{};
     };
-    using namespace kiki;
-    StyleKey<unsigned> count(1);
-    Context ui;
+    kiki::StyleKey<unsigned> count(1);
+    kiki::Context ui;
     auto& tree = ui.tree;
-    auto& panel = tree.Get(tree.Create<Window>("Styles"));
-    auto& group = tree.Get(panel.Add<Column>());
+    auto& panel = tree.Get(tree.Create<kiki::Window>("Styles"));
+    auto& group = tree.Get(panel.Add<kiki::Column>());
     auto& child = tree.Get(group.Add<Marker>(count));
     auto& sibling = tree.Get(group.Add<Marker>(count));
     auto& outside = tree.Get(panel.Add<Marker>(count));
@@ -64,14 +63,15 @@ void TestStyles()
         ui.EndFrame();
         return tree.Stats().measured;
     };
-    const Color base{1, 2, 3}, app{5, 6, 7}, parent{7, 8, 9}, local{10, 11, 12};
-    ui.SetDefaultStyle(Style{}.Set(count, 2).Set(style::Text, base));
-    Style custom;
-    custom.Set(count, 3).Set(style::Text, app);
+    const kiki::Color base{.r = 1, .g = 2, .b = 3}, app{.r = 5, .g = 6, .b = 7}, parent{.r = 7, .g = 8, .b = 9},
+        local{.r = 10, .g = 11, .b = 12};
+    ui.SetDefaultStyle(kiki::Style{}.Set(count, 2).Set(kiki::style::Text, base));
+    kiki::Style custom;
+    custom.Set(count, 3).Set(kiki::style::Text, app);
     ui.SetStyleOverride(custom);
-    custom.Set(count, 4).Set(style::Text, parent);
+    custom.Set(count, 4).Set(kiki::style::Text, parent);
     group.SetStyleOverride(custom);
-    child.SetStyleOverride(Style{}.Set(style::Text, local));
+    child.SetStyleOverride(kiki::Style{}.Set(kiki::style::Text, local));
     frame();
     Check(child.size == 4 && child.color == local && sibling.size == 4 && sibling.color == parent, "cascade");
     Check(
@@ -79,37 +79,37 @@ void TestStyles()
         "scope leak or different measurement");
     Check(frame() == 0, "warm frame remeasured");
     child.SetStyleOverride({});
-    group.SetStyleOverride(custom.Unset(style::Text));
+    group.SetStyleOverride(custom.Unset(kiki::style::Text));
     Check(frame() == 0 && child.color == app && sibling.color == app, "paint-only update changed layout");
-    ui.SetStyleOverride(ui.StyleOverride().Set(style::Text, parent));
+    ui.SetStyleOverride(ui.StyleOverride().Set(kiki::style::Text, parent));
     Check(frame() == 0 && child.color == parent, "global paint change failed");
     group.SetStyleOverride({});
     Check(frame() == 4 && child.size == 3 && sibling.size == 3, "subtree invalidation");
     ui.SetStyleOverride({});
     Check(frame() == 5 && child.size == 2 && outside.color == base, "reset to default");
-    ui.SetDefaultStyle(Style{}.Set(style::Text, local));
+    ui.SetDefaultStyle(kiki::Style{}.Set(kiki::style::Text, local));
     Check(frame() == 5 && child.size == 1 && child.color == local, "default replacement");
     try
     {
-        auto guard = ui.WithStyle(Style{}.Set(count, 42));
+        auto guard = ui.WithStyle(kiki::Style{}.Set(count, 42));
         Check(ui.Get(count) == 42, "immediate scope");
         Check(frame() == 5 && frame() == 0 && outside.size == 42, "outer style layout caching");
-        auto inner = ui.WithStyle(Style{}.Set(count, 53));
+        auto inner = ui.WithStyle(kiki::Style{}.Set(count, 53));
         Check(ui.Get(count) == 53, "nested scope");
-        custom.Set(style::FontSize, std::numeric_limits<float>::infinity());
+        custom.Set(kiki::style::FontSize, std::numeric_limits<float>::infinity());
         Check(false, "accepted invalid property");
     }
     catch (const std::invalid_argument&)
     {
     }
     Check(frame() == 5 && outside.size == 1, "outer style layout removal");
-    Check(ui.Get(count) == 1 && !custom.Find(style::FontSize), "exception left a style applied");
+    Check(ui.Get(count) == 1 && !custom.Find(kiki::style::FontSize), "exception left a style applied");
 }
 
 void TestLiveMarkdown()
 {
     FixedFont font;
-    Context ui;
+    kiki::Context ui;
     ui.SetFont(font);
     auto& tree = ui.tree;
     auto& source = tree.Get(tree.Create<kiki::Window>(
@@ -259,15 +259,14 @@ void TestLiveMarkdown()
 void TestMarkdown()
 {
     FixedFont font;
-    Context ui;
+    kiki::Context ui;
     ui.SetFont(font);
     auto& tree = ui.tree;
     auto& panel = tree.Get(tree.Create<kiki::Window>(
         "Reader",
         kiki::WindowOptions{.position = {}, .size = {500, 480}, .fixed = true, .title = false}));
     auto parsed = kiki::ParseMarkdown(
-        std::string(
-            "# Heading\r\n\r\n**Bold** and *soft* and `code`\n\n> Quote\n1. Step\n- Bullet\n---\n[Read more](next)"));
+        "# Heading\r\n\r\n**Bold** and *soft* and `code`\n\n> Quote\n1. Step\n- Bullet\n---\n[Read more](next)");
     Check(
         parsed.size() == 7 && parsed.front().level == 1 && parsed.back().runs.front().url == "next",
         "owned markdown");
@@ -293,7 +292,7 @@ void TestMarkdown()
         });
     using TextHandle = kiki::Handle<kiki::RichText>;
     auto heading = std::get<TextHandle>(document.blocks.front());
-    tree.Get(heading).SetStyleOverride(kiki::Style{}.Set(kiki::style::Text, {1, 2, 3}));
+    tree.Get(heading).SetStyleOverride(kiki::Style{}.Set(kiki::style::Text, {.r = 1, .g = 2, .b = 3}));
     Check(std::holds_alternative<kiki::Handle<kiki::Separator>>(document.blocks[5]), "expected separator");
     auto frame = [&]() -> const kiki::DrawList&
     {
@@ -307,7 +306,7 @@ void TestMarkdown()
         return *it;
     };
     const auto& runs = frame();
-    Check(find(runs, "Heading").color == kiki::Color{1, 2, 3}, "heading override");
+    Check(find(runs, "Heading").color == kiki::Color{.r = 1, .g = 2, .b = 3}, "heading override");
     Check(find(runs, "Heading").pixel_size > find(runs, "Bold").pixel_size, "heading scale");
     for (auto expected : {"soft", "code", "Quote", "1.", "Step", "•", "Bullet"}) find(runs, expected);
     auto link = find(runs, "Read more").bounds;
@@ -324,7 +323,7 @@ void TestMarkdown()
     Check(!tree.Find(heading), "stale Markdown handle");
     tree.Destroy(document.root);
     auto& md = tree.Get(panel.Add<kiki::RichText>());
-    md.SetRuns({{"Longer than one line when narrow"}});
+    md.SetRuns({{.text = "Longer than one line when narrow"}});
     md.SetWidth(90);
     auto lines = [&]
     {
@@ -334,10 +333,12 @@ void TestMarkdown()
     md.SetWidth(400);
     Check(lines() == 1, "Markdown failed to reflow");
     md.SetWidth(18);
-    md.SetRuns({{"ééé"}});
+    md.SetRuns({{.text = "ééé"}});
     Check(lines() == 3, "wrapping split a UTF-8 codepoint");
     for (auto& run : frame())
+    {
         if (!run.text.empty()) Check(run.text == "é", "broken UTF-8 fragment");
+    }
     md.SetWidth(400);
     constexpr auto broken = "Unclosed **text and [link](";
     md.SetRuns(kiki::ParseMarkdown(broken).front().runs);
@@ -350,7 +351,7 @@ void TestMarkdown()
 void TestStyleBounds()
 {
     FixedFont font;
-    Context ui;
+    kiki::Context ui;
     ui.SetFont(font);
     auto& panel = ui.tree.Get(ui.tree.Create<kiki::Window>(
         "Short",
@@ -360,32 +361,38 @@ void TestStyleBounds()
         ui.BeginFrame({500, 350}, .016f);
         return ui.EndFrame();
     };
-    using namespace kiki;
     panel.SetStyleOverride(
-        Style{}.Set(style::LabelPadding, 25.f).Set(style::ButtonPadding, 0.f).Set(style::RowGap, 20.f));
-    panel.Add<Button>("Caption");
-    panel.Add<Label>("Second");
-    auto& last = ui.tree.Get(panel.Add<Separator>());
+        kiki::Style{}
+            .Set(kiki::style::LabelPadding, 25.f)
+            .Set(kiki::style::ButtonPadding, 0.f)
+            .Set(kiki::style::RowGap, 20.f));
+    panel.Add<kiki::Button>("Caption");
+    panel.Add<kiki::Label>("Second");
+    auto& last = ui.tree.Get(panel.Add<kiki::Separator>());
     last.SetStyleOverride(
-        Style{}.Set(style::RowGap, 0.f).Set(style::SeparatorThickness, 15.f).Set(style::Field, {1, 2, 3}));
+        kiki::Style{}
+            .Set(kiki::style::RowGap, 0.f)
+            .Set(kiki::style::SeparatorThickness, 15.f)
+            .Set(kiki::style::Field, {.r = 1, .g = 2, .b = 3}));
     auto& start = frame();
-    const auto button = std::ranges::find(start, "Caption", &Draw::text);
+    const auto button = std::ranges::find(start, "Caption", &kiki::Draw::text);
     Check(button != start.end() && button->bounds.size.x() >= 56, "large inset clipped button");
     ui.Move({80, 30});
     ui.Wheel({0, -9});
     auto& end = frame();
-    auto bottom = std::ranges::find(end, Color{1, 2, 3}, &Draw::color);
+    auto bottom = std::ranges::find(end, kiki::Color{.r = 1, .g = 2, .b = 3}, &kiki::Draw::color);
     Check(bottom != end.end() && bottom->clip.size.y() >= 15.f, "last child clipped by inherited gap");
 
-    Context other;
-    auto& collapsed = other.tree.Get(
-        other.tree.Create<Window>("Collapsed", WindowOptions{.position = {}, .fixed = true, .collapsed = true}));
-    collapsed.SetStyleOverride(Style{}.Set(style::FontSize, 32.f));
+    kiki::Context other;
+    auto& collapsed = other.tree.Get(other.tree.Create<kiki::Window>(
+        "Collapsed",
+        kiki::WindowOptions{.position = {}, .fixed = true, .collapsed = true}));
+    collapsed.SetStyleOverride(kiki::Style{}.Set(kiki::style::FontSize, 32.f));
     other.BeginFrame({500, 350}, .016f);
     other.EndFrame();
     other.Move({25, 45});
     Check(other.WantsMouse(), "collapsed title ignored local metrics");
-    collapsed.SetStyleOverride(Style{}.Set(style::FontSize, 8.f));
+    collapsed.SetStyleOverride(kiki::Style{}.Set(kiki::style::FontSize, 8.f));
     other.BeginFrame({500, 350}, .016f);
     other.EndFrame();
     other.Move({25, 21});
@@ -394,15 +401,14 @@ void TestStyleBounds()
 
 void TestRichLayout()
 {
-    using namespace kiki;
     FixedFont font;
-    Context ui;
+    kiki::Context ui;
     ui.SetFont(font);
     auto& tree = ui.tree;
-    auto& panel = tree.Get(tree.Create<Window>(
+    auto& panel = tree.Get(tree.Create<kiki::Window>(
         "Layout",
-        WindowOptions{.position = {}, .size = {440, 450}, .fixed = true, .title = false}));
-    auto frame = [&]() -> const DrawList&
+        kiki::WindowOptions{.position = {}, .size = {440, 450}, .fixed = true, .title = false}));
+    auto frame = [&]() -> const kiki::DrawList&
     {
         ui.BeginFrame({480, 480}, .016f);
         return ui.EndFrame();
@@ -416,14 +422,18 @@ void TestRichLayout()
     auto doc = BuildMarkdown(panel, "abcdef\n\nghijkl\n\n- item");
     tree.Get(doc.root).SetWidth(32);
     tree.Get(BuildMarkdown(panel, "").root).SetWidth(12);
-    panel.Add<Label>("Sibling");
+    panel.Add<kiki::Label>("Sibling");
     const auto& list = frame();
-    auto sibling = std::ranges::find(list, "Sibling", &Draw::text);
+    auto sibling = std::ranges::find(list, "Sibling", &kiki::Draw::text);
     Check(sibling != list.end() && sibling->bounds.size.x() > 32, "empty column leaked width");
     for (auto handle : doc.blocks)
-        Check(tree.Get(std::get<Handle<RichText>>(handle)).PreferredSize().x() <= 32, "document width ignored");
+    {
+        Check(
+            tree.Get(std::get<kiki::Handle<kiki::RichText>>(handle)).PreferredSize().x() <= 32,
+            "document width ignored");
+    }
     frame();
-    const auto& text = tree.Get(std::get<Handle<RichText>>(doc.blocks.front()));
+    const auto& text = tree.Get(std::get<kiki::Handle<kiki::RichText>>(doc.blocks.front()));
     Check(std::ranges::any_of(frame(), [](auto& draw) { return draw.text == "abcd"; }), "initial text wrapping");
     ui.PushFontScale(1.01f);
     Check(
@@ -431,7 +441,7 @@ void TestRichLayout()
         "stale layout after subpixel font change");
     ui.PopFontScale();
     panel.Options().size.x() = 80;
-    panel.SetStyleOverride(Style{}.Set(style::WindowPadding, 40.f));
+    panel.SetStyleOverride(kiki::Style{}.Set(kiki::style::WindowPadding, 40.f));
     frame();
     frame();
     frame();
@@ -451,7 +461,7 @@ void TestRichLayout()
     frame();
     tap(Key::Enter);
     Check(target == "two", "reflow transferred keyboard focus to another link");
-    auto atx = ParseMarkdown("##\n# Title ##\n### C#");
+    auto atx = kiki::ParseMarkdown("##\n# Title ##\n### C#");
     Check(
         atx.size() == 3 && atx[0].level == 2 && atx[1].runs.at(0).text == "Title" && atx[2].runs.at(0).text == "C#",
         "ATX delimiters");

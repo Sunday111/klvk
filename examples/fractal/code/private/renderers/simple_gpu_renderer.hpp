@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
+
 #include "../graphics_utils.hpp"
 
 class SimpleGpuRenderer
 {
 public:
-    enum class Iteration
+    enum class Iteration : std::uint8_t
     {
         ComplexPower,
         Quadratic

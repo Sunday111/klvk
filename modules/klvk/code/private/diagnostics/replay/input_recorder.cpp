@@ -161,7 +161,9 @@ void DiagnosticInputRecorder::Write(
         fmt::println("klvk: saved recording to {}", path.string());
     }
     else
+    {
         Filesystem::WriteFile(path, klvk::AsBytes(contents));
+    }
 }
 
 }  // namespace klvk

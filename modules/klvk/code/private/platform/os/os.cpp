@@ -49,7 +49,7 @@ std::filesystem::path GetExecutablePath()
         ErrorHandling::Ensure(length > 0, "Failed to read /proc/self/exe (readlink returned {})", length);
         if (static_cast<size_t>(length) < path.size())
         {
-            return std::filesystem::path(std::string_view(path.data(), static_cast<size_t>(length)));
+            return {std::string_view(path.data(), static_cast<size_t>(length))};
         }
         path.resize(path.size() * 2);
     }

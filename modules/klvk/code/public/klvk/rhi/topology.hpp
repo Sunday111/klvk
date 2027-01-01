@@ -1,8 +1,9 @@
 #pragma once
+#include <cstdint>
 
 namespace klvk::rhi
 {
-enum class Topology
+enum class Topology : std::uint8_t
 {
     TriangleList,
     TriangleStrip,

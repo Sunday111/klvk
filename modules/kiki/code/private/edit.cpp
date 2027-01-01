@@ -4,28 +4,28 @@
 
 namespace kiki
 {
-long double
-Context::SliderPosition(long double input, long double low, long double high, bool logarithmic, bool inverse)
+Context::SliderScalar
+Context::SliderPosition(SliderScalar input, SliderScalar low, SliderScalar high, bool logarithmic, bool inverse)
 {
     if (!(low < high)) return inverse ? low : 0;
     const bool positive = low > 0;
-    auto project = [=](long double x)
+    auto project = [=](SliderScalar x)
     {
         if (!logarithmic) return x;
         return positive ? std::log(x) : std::asinh(x);
     };
-    const long double a = project(low), b = project(high);
+    const SliderScalar a = project(low), b = project(high);
     if (!inverse)
     {
         if (!(input > low)) return 0;
         if (input >= high) return 1;
         if (!(b > a)) return (input - low) / (high - low);
-        return std::clamp((project(input) - a) / (b - a), 0.L, 1.L);
+        return std::clamp((project(input) - a) / (b - a), SliderScalar{0}, SliderScalar{1});
     }
     if (input <= 0) return low;
     if (input >= 1) return high;
     if (!(b > a)) return std::lerp(low, high, input);
-    const long double x = std::lerp(a, b, input);
+    const SliderScalar x = std::lerp(a, b, input);
     if (!logarithmic) return x;
     return positive ? std::exp(x) : std::sinh(x);
 }
@@ -133,18 +133,20 @@ void Context::DrawBuffer(EditorState& state, Rect bounds, bool valid)
         const size_t edge = std::max(first, state.anchor);
         const float x = std::min(width, Measure(text.substr(first, edge - first)).x());
         Fill(
-            {{left + std::min(cursor, x), bounds.position.y()}, {std::abs(x - cursor), bounds.size.y()}},
+            {.position = {left + std::min(cursor, x), bounds.position.y()},
+             .size = {std::abs(x - cursor), bounds.size.y()}},
             Get(style::Accent));
     }
     Label(bounds, text.substr(first), valid ? Get(style::Text) : Get(style::Invalid));
     Fill(
-        {{left + cursor, bounds.position.y() + Scale() * 3}, {Scale(), bounds.size.y() - Scale() * 6}},
+        {.position = {left + cursor, bounds.position.y() + Scale() * 3},
+         .size = {Scale(), bounds.size.y() - Scale() * 6}},
         Get(style::Text));
 }
 
 EditResult<std::string> Context::InputText(View label, View value)
 {
-    EditResult<std::string> result{std::string(value)};
+    EditResult<std::string> result{.value = std::string(value)};
     const auto id = Id(label);
     const Rect bounds = Item(label);
     Interact(id, bounds);
@@ -181,7 +183,7 @@ EditResult<std::string> Context::InputText(View label, View value)
 
 EditResult<edt::Vec3f> Context::ColorEdit(View label, edt::Vec3f value)
 {
-    EditResult<edt::Vec3f> result{value};
+    EditResult<edt::Vec3f> result{.value = value};
     PushId(label);
     if (!Visible(label).empty()) Text(Visible(label));
     constexpr std::array weights{1.f, 1.f, 1.f};

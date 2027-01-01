@@ -41,7 +41,9 @@ void SimpleGpuRenderer::Render(
         .quadratic = iteration == Iteration::Quadratic ? 1 : 0,
     };
     for (size_t column = 0; column != 3; ++column)
+    {
         constants.screen_to_world_columns[column] = edt::Vec4f{screen_to_world.GetColumn(column), 0.f};
+    }
 
     graphics.SetPipeline(pipeline_);
     graphics.SetTexture(0, palette.texture);
