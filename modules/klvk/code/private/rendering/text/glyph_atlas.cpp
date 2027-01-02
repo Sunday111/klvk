@@ -108,13 +108,13 @@ GlyphAtlas::~GlyphAtlas() = default;
 
 void GlyphAtlas::EnsureStagingCapacity(size_t frame_index, size_t bytes)
 {
+    if (frame_index >= staging_buffers_.size()) staging_buffers_.resize(frame_index + 1);
     GpuBuffer& buffer = staging_buffers_[frame_index];
     if (buffer.IsValid() && buffer.GetSize() >= bytes) return;
 
     size_t capacity = std::max<size_t>(buffer.GetSize(), 4096);
     while (capacity < bytes) capacity *= 2;
 
-    context_->WaitIdle();
     buffer =
         GpuBuffer{*context_, vk::BufferUsageFlagBits::eTransferSrc, capacity, GpuBufferHostAccess::SequentialWrite};
 }
@@ -129,8 +129,6 @@ void GlyphAtlas::RecordPendingUploads(vk::CommandBuffer command_buffer, size_t f
         total += glyph.coverage.size();
     }
 
-    // One staging buffer per frame slot: the copy of an earlier frame may not have
-    // run yet, and overwriting its bytes would corrupt what it uploads.
     EnsureStagingCapacity(frame_index, total);
     GpuBuffer& staging = staging_buffers_[frame_index];
 

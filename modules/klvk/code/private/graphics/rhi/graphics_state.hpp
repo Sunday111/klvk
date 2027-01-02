@@ -48,7 +48,7 @@ struct Texture::State
     u64 id;
     edt::Vec2<u32> size{};
 #if KLVK_ENABLE_OPENGL
-    GLuint name{}, fbo{};
+    GLuint name{}, fbo{}, depth{};
 #endif
     Target format = Target::Display;
     bool initialized{}, grayscale{};
@@ -68,6 +68,7 @@ struct Texture::State
 #if KLVK_ENABLE_OPENGL
     ~State()
     {
+        if (depth) gl::DeleteTextures(1, &depth);
         if (fbo) gl::DeleteFramebuffers(1, &fbo);
         if (name) gl::DeleteTextures(1, &name);
     }
@@ -120,8 +121,30 @@ struct Graphics::State
     Application& app;
     std::shared_ptr<Pipeline::State> pipeline;
     std::shared_ptr<Texture::State> target;
+    Target pass = Target::Display;
 #if KLVK_ENABLE_OPENGL
-    GLint previous_fbo{};
+    struct GlPass
+    {
+        static constexpr std::array<GLenum, 6>
+            toggles{GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE, GL_BLEND, GL_PROGRAM_POINT_SIZE};
+        std::array<GLint, toggles.size()> enabled{};
+        GLint previous_fbo{}, clip_origin{}, clip_depth{}, depth_mask{}, depth_func{}, front_face{}, cull_face{};
+        GLint program{}, vao{}, uniform{}, constants{};
+        GLint64 offset{}, length{};
+        GLint src_rgb{}, dst_rgb{}, src_alpha{}, dst_alpha{}, rgb_op{}, alpha_op{};
+        std::array<GLint, 2> polygon{};
+        std::array<GLint, 4> scissor{}, color_mask{};
+        std::array<float, 4> viewport{}, clear_color{};
+        float clear_depth{};
+        struct Unit
+        {
+            GLint texture{}, sampler{};
+        };
+        std::vector<Unit> units;
+        void Save();
+        void SaveUnit(u32 index);
+        void Restore() const;
+    } gl_pass;
 #endif
 #if KLVK_ENABLE_VULKAN
     // A slot is recycled only after the application's fence for it has signalled.

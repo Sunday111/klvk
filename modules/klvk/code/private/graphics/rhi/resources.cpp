@@ -205,6 +205,7 @@ void Graphics::UploadR8(Texture& texture, std::span<const R8Region> regions)
     {
         throw std::invalid_argument("Expected an R8 texture outside a render pass");
     }
+    app.CheckTargetAccess();
     auto& t = *texture.state_;
     size_t total = 0;
     for (const auto& region : regions)

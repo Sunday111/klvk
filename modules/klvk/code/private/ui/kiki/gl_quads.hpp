@@ -134,19 +134,19 @@ public:
         gl::NamedBufferData(instances_, static_cast<GLsizeiptr>(quads.size_bytes()), quads.data(), GL_STREAM_DRAW);
     }
 
-    void Render(std::span<const Batch> batches, edt::Vec2f extent) const
+    void Render(std::span<const Batch> batches, edt::Vec2f extent, bool target) const
     {
         const auto height = static_cast<GLsizei>(extent.y());
-        gl::Viewport(0, 0, static_cast<GLsizei>(extent.x()), height);
+        gl::ViewportIndexedf(0, 0, 0, extent.x(), extent.y());
         gl::Disable(GL_DEPTH_TEST);
         gl::Disable(GL_STENCIL_TEST);
         gl::Disable(GL_CULL_FACE);
-        gl::ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl::ColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         gl::PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        gl::Enable(GL_SCISSOR_TEST);
-        gl::Enable(GL_BLEND);
-        gl::BlendEquation(GL_FUNC_ADD);
-        gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        gl::Enablei(GL_SCISSOR_TEST, 0);
+        gl::Enablei(GL_BLEND, 0);
+        gl::BlendEquationi(0, GL_FUNC_ADD);
+        gl::BlendFuncSeparatei(0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         gl::UseProgram(program_);
         gl::BindVertexArray(vao_);
         gl::BindBufferBase(GL_UNIFORM_BUFFER, 7, constants_);
@@ -161,7 +161,7 @@ public:
             }
             const auto& rect = batch.scissor;
             const auto h = static_cast<GLsizei>(rect.height);
-            gl::Scissor(rect.x, height - rect.y - h, static_cast<GLsizei>(rect.width), h);
+            gl::ScissorIndexed(0, rect.x, target ? rect.y : height - rect.y - h, static_cast<GLsizei>(rect.width), h);
             gl::DrawArraysInstancedBaseInstance(
                 GL_TRIANGLE_STRIP,
                 0,
@@ -169,8 +169,8 @@ public:
                 static_cast<GLsizei>(batch.count),
                 batch.first);
         }
-        gl::Disable(GL_SCISSOR_TEST);
-        gl::Disable(GL_BLEND);
+        gl::Disablei(GL_SCISSOR_TEST, 0);
+        gl::Disablei(GL_BLEND, 0);
         gl::BindSampler(0, 0);
         gl::BindVertexArray(0);
         gl::UseProgram(0);

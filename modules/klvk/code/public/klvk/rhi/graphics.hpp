@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -38,6 +39,7 @@ enum class Target : std::uint8_t
 {
     Display,
     RGBA8,
+    RGBA8Depth,
     RGBA32Float
 };
 enum class Depth : std::uint8_t
@@ -200,6 +202,28 @@ public:
     Texture CreateTarget(edt::Vec2<uint32_t>, Target target = Target::RGBA8);
     void BeginTarget(const Texture&, std::array<float, 4> clear = {}, bool preserve = false);
     void EndTarget();
+    void RenderTarget(const Texture& texture, std::array<float, 4> clear, bool preserve, auto&& draw)
+    {
+        BeginTarget(texture, clear, preserve);
+        try
+        {
+            draw();
+        }
+        catch (...)
+        {
+            EndTarget();
+            throw;
+        }
+        EndTarget();
+    }
+
+    struct Capture
+    {
+        uint64_t frame;
+        edt::Vec2<uint32_t> size;
+        std::vector<uint8_t> rgba;
+    };
+    void CaptureTarget(const Texture&, std::function<void(Capture)>);
     // Configure the display depth/stencil attachments before creating pipelines.
     // Changing those attachments requires rebuilding affected display pipelines.
     Pipeline CreatePipeline(const PipelineDesc&);

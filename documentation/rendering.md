@@ -61,6 +61,19 @@ and [two textures](../examples/two_textures/code/private/two_textures_example.cp
   pipeline creation and keep the attachment configuration stable.
 - For offscreen passes, use `CreateTarget`, `BeginTarget` and `EndTarget` in
   `BeforeSwapchainRender`. Match the pipeline target format to the texture.
+  `RenderTarget` pairs the two calls even when drawing throws. Select `Target::RGBA8Depth`
+  for a fresh pass with cleared depth. A preserving pass on an initialised target loads
+  colour only and uses `Target::RGBA8` pipelines. Upload Kiki commands with
+  `UploadTarget(commands, destination)` outside the pass and call `Render` as the final draw inside it.
+  Register the finished texture once and retain its registration through the last UI upload.
+- Request `CaptureTarget` after the pass for top-down RGBA8 pixels and the one-based frame
+  number. The callback runs on the application thread when the frame slot is recycled or
+  at normal shutdown. Keep callback data alive until delivery. Run
+  `python3 diagnostics/target_test.py ../../build/bin/klvk_render_to_texture_example`
+  from the package directory after building the example to compare both backends.
+  Set `application.show_targets` to `true` in a run configuration to display the two
+  targets without readback. The diagnostic test additionally supplies
+  `application.target_directory` to save the raw target images.
 - Use `rhi::VertexStream` for frequently rewritten vertices. Resource retention protects object
   lifetime, not the contents of a buffer rewritten while an earlier draw still needs them.
 - `rhi::ComputePipeline` accepts a writable storage/vertex buffer at binding zero. Dispatch before

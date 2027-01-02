@@ -352,7 +352,8 @@ void Pipeline::State::BuildVulkan()
 Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
 {
     const auto& resolution = state_->app.GetResolution();
-    const bool has_depth = desc.target == Target::Display && state_->app.IsDepthBufferEnabled();
+    const bool has_depth =
+        desc.target == Target::RGBA8Depth || (desc.target == Target::Display && state_->app.IsDepthBufferEnabled());
     const bool has_stencil = desc.target == Target::Display && state_->app.IsStencilBufferEnabled();
     if (desc.depth != Depth::Disabled && (!has_depth || !resolution.Enabled(Feature::Depth)))
     {
@@ -422,13 +423,14 @@ Pipeline Graphics::CreatePipeline(const PipelineDesc& desc)
 
 void Graphics::SetPipeline(const Pipeline& pipeline)
 {
+    state_->app.CheckDrawAccess(*this);
     auto& app = state_->app;
     if (!pipeline.state_ || pipeline.state_->owner != &app) throw std::invalid_argument("Invalid pipeline");
     auto& p = *pipeline.state_;
     const auto& d = p.desc;
-    if (d.target != (state_->target ? state_->target->format : Target::Display))
+    if (d.target != state_->pass)
     {
-        throw std::logic_error("Pipeline color format does not match target");
+        throw std::logic_error("Pipeline attachment format does not match target");
     }
     if (d.target == Target::Display &&
         (p.has_depth != app.IsDepthBufferEnabled() || p.has_stencil != app.IsStencilBufferEnabled()))
@@ -461,7 +463,7 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
             gl::DepthFunc(d.depth == Depth::Less ? GL_LESS : GL_ALWAYS);
         }
         const auto& stencil = d.stencil;
-        gl::ColorMask(d.color_write, d.color_write, d.color_write, d.color_write);
+        gl::ColorMaski(0, d.color_write, d.color_write, d.color_write, d.color_write);
         if (stencil.compare == StencilCompare::Disabled)
         {
             gl::Disable(GL_STENCIL_TEST);
@@ -486,9 +488,10 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         }
         if (d.blend != Blend::Disabled)
         {
-            gl::Enable(GL_BLEND);
-            gl::BlendEquation(d.blend == Blend::Max ? GL_MAX : GL_FUNC_ADD);
-            gl::BlendFuncSeparate(
+            gl::Enablei(GL_BLEND, 0);
+            gl::BlendEquationi(0, d.blend == Blend::Max ? GL_MAX : GL_FUNC_ADD);
+            gl::BlendFuncSeparatei(
+                0,
                 d.blend == Blend::Straight || d.blend == Blend::StraightReplaceAlpha ? GL_SRC_ALPHA : GL_ONE,
                 GL_ONE_MINUS_SRC_ALPHA,
                 GL_ONE,
@@ -496,7 +499,7 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
         }
         else
         {
-            gl::Disable(GL_BLEND);
+            gl::Disablei(GL_BLEND, 0);
         }
         return;
     }
@@ -508,6 +511,7 @@ void Graphics::SetPipeline(const Pipeline& pipeline)
 }
 void Graphics::SetConstants(std::span<const std::byte> bytes)
 {
+    state_->app.CheckDrawAccess(*this);
     auto& app = state_->app;
     if (!state_->pipeline || bytes.empty() || bytes.size() != state_->pipeline->desc.constant_bytes)
     {

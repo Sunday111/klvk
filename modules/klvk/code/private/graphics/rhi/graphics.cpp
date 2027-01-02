@@ -33,6 +33,7 @@ Application& Graphics::GetApplication() const
 
 void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
 {
+    state_->app.CheckDrawAccess(*this);
     auto& app = state_->app;
     // Validate before conversion. Non-finite or out-of-range values have no
     // defined floating-to-integer conversion, and negative offsets are invalid in Vulkan.
@@ -57,8 +58,8 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
         const auto bottom = state_->target ? y : height - static_cast<i32>(h) - y;
         const float gl_y = state_->target ? origin.y() : static_cast<float>(height) - (origin.y() + extent.y());
         gl::ViewportIndexedf(0, origin.x(), gl_y, extent.x(), extent.y());
-        gl::Enable(GL_SCISSOR_TEST);
-        gl::Scissor(x, bottom, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+        gl::Enablei(GL_SCISSOR_TEST, 0);
+        gl::ScissorIndexed(0, x, bottom, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
         return;
     }
 #endif
@@ -71,6 +72,7 @@ void Graphics::SetViewport(edt::Vec2f origin, edt::Vec2f extent)
 
 void Graphics::SetTexture(u32 binding, const Texture& texture)
 {
+    state_->app.CheckDrawAccess(*this);
     if (!state_->pipeline || !texture.state_ || texture.state_->owner != &state_->app ||
         texture.state_ == state_->target || !texture.state_->initialized)
     {
@@ -99,6 +101,7 @@ void SetVulkanVertexBuffer(Graphics& gpu, u32 binding, vk::Buffer handle)
 #endif
 void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
 {
+    state_->app.CheckDrawAccess(*this);
     if (!buffer.state_ || buffer.state_->owner != &state_->app || buffer.state_->usage == BufferUsage::Index)
     {
         throw std::invalid_argument("Invalid vertex buffer");
@@ -121,6 +124,7 @@ void Graphics::SetVertexBuffer(u32 binding, const Buffer& buffer)
 }
 void Graphics::SetIndexBuffer(const Buffer& buffer)
 {
+    state_->app.CheckDrawAccess(*this);
     if (!buffer.state_ || buffer.state_->owner != &state_->app || buffer.state_->usage != BufferUsage::Index)
     {
         throw std::invalid_argument("Invalid index buffer");
@@ -174,16 +178,15 @@ void Graphics::State::PrepareDraw()
     {
         auto& t = p.textures[i];
         if (!t || t == target) throw std::logic_error("Missing texture or render target feedback");
+        app.RetainForFrame(t);
 #if KLVK_ENABLE_OPENGL
         if (app.IsOpenGL())
         {
+            if (target) gl_pass.SaveUnit(i);
             gl::BindTextureUnit(i, t->name);
             gl::BindSampler(i, 0);
             continue;
         }
-#endif
-#if KLVK_ENABLE_VULKAN
-        app.RetainForFrame(t);
 #endif
     }
 #if KLVK_ENABLE_VULKAN
@@ -204,6 +207,7 @@ void Graphics::State::PrepareDraw()
 }
 void Graphics::Draw(u32 vertices, u32 instances, u32 first_instance)
 {
+    state_->app.CheckDrawAccess(*this);
     state_->PrepareDraw();
 #if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())
@@ -223,6 +227,7 @@ void Graphics::Draw(u32 vertices, u32 instances, u32 first_instance)
 }
 void Graphics::DrawIndexed(u32 indices, u32 instances, u32 first_instance)
 {
+    state_->app.CheckDrawAccess(*this);
     state_->PrepareDraw();
 #if KLVK_ENABLE_OPENGL
     if (state_->app.IsOpenGL())

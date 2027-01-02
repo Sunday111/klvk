@@ -26,6 +26,10 @@ class Window;
 #if KLVK_ENABLE_VULKAN
 class VulkanFrame;
 #endif
+namespace rhi
+{
+class Graphics;
+}
 class TimerManager;
 class KikiRenderer;
 
@@ -55,6 +59,7 @@ public:
     [[nodiscard]] u64 GetFrameId() const noexcept;
     // Hold backend resources until the submitted frame has finished executing.
     void RetainForFrame(std::shared_ptr<void> resource);
+
     [[nodiscard]] virtual rhi::Requirements GetGraphicsRequirements() const { return {}; }
     [[nodiscard]] virtual bool AcceptVulkanAdapter(const rhi::DeviceCapabilities&) const { return true; }
 
@@ -147,6 +152,15 @@ public:
     [[nodiscard]] size_t GetFrameInFlightIndex() const;
 
 private:
+    friend class rhi::Graphics;
+    friend class KikiRenderer;
+    void AfterFrame(std::function<void()> completed);
+    void PrepareTargets();
+    void CheckTargetAccess() const;
+    void SetTargetOwner(const rhi::Graphics* owner, const void* overlay = nullptr);
+    void CheckDrawAccess(const rhi::Graphics& graphics) const;
+    void CheckDisplayUpload() const;
+    void BeginOverlay(const void* destination);
     void RunImpl();
     void InitializeBackend(rhi::Backend backend, bool hidden, bool hardware_only);
     void BeginUi(edt::Vec2<u32> size);

@@ -41,7 +41,7 @@ VertexOutput main(uint vertex_index: SV_VertexID)
     const float2 position = pc.transform_col0.xy * corner.x + pc.transform_col1.xy * corner.y + pc.transform_col2.xy;
 
     VertexOutput output;
-    output.position = float4(position, 0.0, 1.0);
+    output.position = float4(position, pc.transform_col2.z + corner.x * pc.transform_col2.w, 1.0);
     output.color = pc.color;
     return output;
 }
