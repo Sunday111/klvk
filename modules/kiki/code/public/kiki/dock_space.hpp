@@ -18,6 +18,7 @@ enum class Dock : std::uint8_t
     Left,
     Right,
     Bottom,
+    Center,
     Floating
 };
 
@@ -37,6 +38,7 @@ public:
     Rect Draw(Context&, Rect area, const std::function<void(std::string_view)>& draw);
 
 private:
+    [[nodiscard]] bool HasCenter() const;
     struct Panel
     {
         std::string name, window;
@@ -51,11 +53,12 @@ private:
     };
     static constexpr std::array<float, 3> defaults{.2f, .24f, .24f};
     std::array<float, 3> fractions = defaults;
-    std::array<size_t, 3> selected{};
+    std::array<size_t, 4> selected{};
     std::optional<Drag> drag;
     std::vector<Panel> panels;
     std::string prefix;
-    std::array<std::string, 3> dividers, panes;
+    std::array<std::string, 3> dividers;
+    std::array<std::string, 4> panes;
     bool changed = false, pending = false, drawing = false;
 };
 }  // namespace kiki

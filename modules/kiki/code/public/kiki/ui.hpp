@@ -20,6 +20,11 @@ namespace detail
 {
 struct EditEvent;
 }
+struct ImageRegion
+{
+    Rect bounds{}, clip{};
+    uint64_t window{};
+};
 struct WindowOptions
 {
     Vec2f position{20, 20}, size{340, 400}, minimum{80, 50};
@@ -198,7 +203,10 @@ public:
     void BeginTable(std::span<const float>);
     void NextColumn();
     void EndTable();
-    void Image(TextureId, Vec2f, Vec2f = {0, 0}, Vec2f = {1, 1});
+    [[nodiscard]] Vec2f MousePressPosition(ButtonId) const;
+    // Query after drawing all windows so a newly opened panel blocks the image immediately.
+    [[nodiscard]] bool ImageContains(const ImageRegion&, Vec2f point) const;
+    ImageRegion Image(TextureId, Vec2f, Vec2f = {0, 0}, Vec2f = {1, 1});
     [[nodiscard]] bool Hovered() const;
     [[nodiscard]] Vec2f Cursor() const;
     void BeginChild(View, Vec2f);

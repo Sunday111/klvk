@@ -9,8 +9,8 @@ namespace kiki
 {
 namespace
 {
-constexpr std::array docks{Dock::Left, Dock::Right, Dock::Bottom};
-constexpr std::array names{"Left", "Right", "Bottom", "Float"};
+constexpr std::array docks{Dock::Left, Dock::Right, Dock::Bottom, Dock::Center};
+constexpr std::array names{"Left", "Right", "Bottom", "Center", "Float"};
 
 size_t Index(Dock side)
 {
@@ -46,7 +46,7 @@ DockSpace::DockSpace(std::string_view id)
     for (auto side : docks)
     {
         auto i = Index(side);
-        dividers[i] = prefix + "split/" + names[i];
+        if (side != Dock::Center) dividers[i] = prefix + "split/" + names[i];
         panes[i] = prefix + "pane/" + names[i];
     }
 }
@@ -60,6 +60,11 @@ void DockSpace::Register(const std::string& title, Dock home)
         throw std::invalid_argument("Provide a unique panel title without #");
     }
     panels.push_back({.name = title, .window = title + prefix + "float/" + title, .side = home, .home = home});
+}
+
+bool DockSpace::HasCenter() const
+{
+    return std::ranges::any_of(panels, [](const Panel& p) { return p.home == Dock::Center; });
 }
 
 void DockSpace::Reset()
@@ -96,7 +101,7 @@ bool DockSpace::LoadLayout(std::string_view text)
         panel.place = true;
     }
     std::vector<bool> seen(saved.size());
-    std::array<size_t, 3> active{};
+    decltype(selected) active{};
     std::string name, slot;
     bool current = false;
     Rect frame;
@@ -115,6 +120,7 @@ bool DockSpace::LoadLayout(std::string_view text)
         }
         auto it = std::ranges::find(saved, name, &Panel::name);
         if (it == saved.end()) continue;
+        if (side == names.begin() + Index(Dock::Center) && !HasCenter()) continue;
         const auto index = static_cast<size_t>(it - saved.begin());
         if (seen[index]) return false;
         seen[index] = true;
@@ -165,7 +171,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         ~Guard() { flag = false; }
     } guard{drawing};
     const float grip = std::max(3.f, ui.Pixels(style::ColumnGap));
-    std::array<Rect, 3> regions{};
+    std::array<Rect, docks.size()> regions{};
     auto view = area;
     for (auto side : {Dock::Bottom, Dock::Left, Dock::Right})
     {
@@ -191,6 +197,17 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             pane.position[axis] += view.size[axis] + grip;
         }
         Divider(ui, dividers[index], side, split, fractions[index], area, changed);
+    }
+    const bool center = HasCenter();
+    const auto middle = Index(Dock::Center);
+    const auto occupant = std::ranges::find(panels, Dock::Center, &Panel::side);
+    if (occupant != panels.end())
+    {
+        regions[middle] = view;
+        if (panels[selected[middle]].side != Dock::Center)
+        {
+            selected[middle] = static_cast<size_t>(occupant - panels.begin());
+        }
     }
     auto contents = [&](std::string_view name)
     {
@@ -288,11 +305,15 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             Dock target = Dock::Floating;
             for (auto side : docks)
             {
-                if (regions[Index(side)].Contains(mouse)) target = side;
+                if (side != Dock::Center && regions[Index(side)].Contains(mouse)) target = side;
             }
             if (view.Contains(mouse))
             {
-                if (mouse.y() > view.position.y() + view.size.y() * .8f)
+                if (center && mouse.y() < view.position.y() + ui.LineHeight() + 2 * ui.Pixels(style::WindowPadding))
+                {
+                    target = Dock::Center;
+                }
+                else if (mouse.y() > view.position.y() + view.size.y() * .8f)
                 {
                     target = Dock::Bottom;
                 }
@@ -329,6 +350,6 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         changed = false;
         pending = true;
     }
-    return view;
+    return regions[middle].size.Min() > 0 ? Rect{} : view;
 }
 }  // namespace kiki
