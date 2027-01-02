@@ -24,7 +24,7 @@ struct EditEvent;
 struct ImageRegion
 {
     Rect bounds{}, clip{};
-    uint64_t window{}, scope{};
+    uint64_t window{}, scope{}, owner{};
 };
 struct WindowOptions
 {
@@ -55,6 +55,16 @@ class Context
     friend class TextArea;
     friend class DockSpace;
     void DiscardPanelPress();
+    [[nodiscard]] uint64_t ControlOwner() const;
+    [[nodiscard]] Rect ContentClip() const;
+    bool DockTab(std::string_view label, Rect& previous);
+    void ForgetDockPanel(
+        std::string_view window,
+        std::string_view label,
+        std::string_view child,
+        bool retire,
+        std::span<const Rect> keep = {},
+        bool hide = false);
     [[nodiscard]] std::span<const detail::EditEvent> EditEvents() const;
     [[nodiscard]] bool WasFocused(uint64_t id) const;
     [[nodiscard]] Vec2f PressPosition() const;

@@ -48,6 +48,7 @@ void Context::StartEdit(uint64_t id, View text, bool typing)
     editor_.original = text;
     editor_.buffer = text;
     editor_.id = id;
+    editor_.owner = ControlOwner();
     editor_.typing = typing;
     editor_.anchor = editor_.first = 0;
     editor_.caret = text.size();

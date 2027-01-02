@@ -126,6 +126,12 @@ auto viewport = workspace.Draw(ui, {{}, ui.Size()}, [&](std::string_view name) {
 
 Register a panel with `Dock::Center` to use the centre as a tabbed pane. While occupied, `Draw` returns
 an empty rectangle. Drop a tab on the top strip of the centre to dock it there, even when the pane is empty.
+Use `Register("camera-2", Dock::Center, "Camera")` to separate the layout ID from the caption.
+The draw callback receives the ID. Captions may repeat and `SetTitle` changes the caption in place.
+Between draws use `Select(ui, id)` to reveal a tab, `Redock(ui, id, Dock::Right)` to move it or
+`Remove(ui, id)` to close it. Pass the same context used to draw the dock space. Recreate dynamic
+panels before loading their saved layout.
+
 Without a centre registration the remaining rectangle stays available to the application.
 
 `ui.Image` returns the full bounds and the visible clip. After laying out all panels, use
@@ -140,7 +146,7 @@ Use `OverlayCapturesMouse()` to exclude floating windows, modals and their drags
 Use `WantsMouse()` when all windows should consume pointer input.
 
 When `TakeLayoutChange()` returns true after drawing, persist `SaveLayout()` in the application's settings.
-Pass the stored text to `LoadLayout()` during setup. Panel titles identify saved tabs. The loader skips missing
+Pass the stored text to `LoadLayout()` during setup. Panel IDs identify saved tabs. The loader skips missing
 panels and returns false on malformed data without changing the current layout.
 
 ## Styles
