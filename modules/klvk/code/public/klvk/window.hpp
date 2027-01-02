@@ -36,6 +36,7 @@ public:
     [[nodiscard]] events::EventManager& GetEventManager();
     [[nodiscard]] bool Drawable() const noexcept { return drawable_; }
     [[nodiscard]] bool Minimized() const noexcept;
+    // Unminimise and request focus without changing a maximised window.
     void Restore();
     [[nodiscard]] bool ShouldClose() const noexcept;
     void CancelClose() noexcept;

@@ -33,6 +33,7 @@ public:
     void Remove(Context&, std::string_view id);
     void Redock(Context&, std::string_view id, Dock side);
     void Select(Context&, std::string_view id);
+    [[nodiscard]] Dock Location(std::string_view id) const;
     [[nodiscard]] bool Visible(std::string_view id) const;
     void Reset();
     // Register all panels before loading. Unknown panels are ignored.

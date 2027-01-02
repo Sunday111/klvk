@@ -350,6 +350,7 @@ void TestPanelLifetime()
     press("Hold");
     Check(ui.Focused(field), "button did not focus");
     space.Redock(ui, "second", Dock::Right);
+    Check(space.Location("second") == Dock::Right, "wrong dock after redock");
     Check(!ui.IsActive() && !ui.Focused(field), "redock retained focus");
     ui.Mouse(ButtonId::Left, false);
     list = frame();
@@ -384,6 +385,7 @@ void TestPanelLifetime()
     space.Select(ui, "second");
     frame();
     Check(space.Visible("second"), "did not reopen collapsed panel");
+    Check(space.Location("second") == Dock::Floating, "missing floating location");
     ui.Move({380, 320});
     ui.Mouse(ButtonId::Right, true);
     frame();
