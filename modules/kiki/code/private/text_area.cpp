@@ -116,7 +116,7 @@ bool TextArea::Edit(Context& ui, Vec2f origin)
     }
 
     bool changed = false, rewrap = false;
-    for (const auto& event : ui.EditEvents())
+    for (const auto& event : ui.KeyboardEvents())
     {
         const auto key = event.key;
         const bool vertical = key == Key::UpArrow || key == Key::DownArrow;

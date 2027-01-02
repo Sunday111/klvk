@@ -100,7 +100,7 @@ struct Context::State
     float time{}, scale = 1, width{};
     std::vector<float> font_scales{1};
     std::string chars, pending_chars, clipboard;
-    std::vector<detail::EditEvent> edits, pending_edits;
+    std::vector<KeyboardEvent> edits, pending_edits;
     uint64_t previous_focus{};
     std::function<void(View)> write;
     std::function<std::string()> read;
@@ -201,18 +201,24 @@ void Context::Mouse(ButtonId b, bool down)
     }
     s->mouse.Set(b, down);
 }
+namespace
+{
+KeyboardEvent Event(const Context& ui, Key key)
+{
+    return {
+        .key = key,
+        .shift = ui.KeyDown(Key::LeftShift) || ui.KeyDown(Key::RightShift),
+        .ctrl = ui.KeyDown(Key::LeftCtrl) || ui.KeyDown(Key::RightCtrl),
+        .alt = ui.KeyDown(Key::LeftAlt) || ui.KeyDown(Key::RightAlt),
+        .super = ui.KeyDown(Key::LeftSuper) || ui.KeyDown(Key::RightSuper)};
+}
+}  // namespace
 void Context::Keyboard(Key k, bool down)
 {
     if (k >= Key::Count) return;
     const bool pressed = down && !KeyDown(k);
     s->keys.Set(k, down);
-    if (pressed)
-    {
-        s->pending_edits.push_back(
-            {.key = k,
-             .shift = KeyDown(Key::LeftShift) || KeyDown(Key::RightShift),
-             .ctrl = KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl)});
-    }
+    if (pressed) s->pending_edits.push_back(Event(*this, k));
 }
 void Context::Wheel(Vec2f v)
 {
@@ -221,11 +227,18 @@ void Context::Wheel(Vec2f v)
 void Context::Character(char32_t c)
 {
     if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) || c < 32) return;
-    const bool ctrl = KeyDown(Key::LeftCtrl) || KeyDown(Key::RightCtrl);
-    if (s->pending_edits.empty() || s->pending_edits.back().key != Key::Count || s->pending_edits.back().ctrl != ctrl)
+    auto event = Event(*this, Key::Count);
+    // A modifier release produces no press event but must end the preceding text range.
+    if (s->pending_edits.empty() ||
+        [&]
+        {
+            const auto& last = s->pending_edits.back();
+            return last.key != Key::Count || last.ctrl != event.ctrl || last.shift != event.shift ||
+                   last.alt != event.alt || last.super != event.super;
+        }())
     {
-        s->pending_edits.push_back(
-            {.key = Key::Count, .shift = false, .ctrl = ctrl, .offset = s->pending_chars.size()});
+        event.offset = s->pending_chars.size();
+        s->pending_edits.push_back(event);
     }
     auto append = [this](unsigned n)
     {
@@ -271,7 +284,7 @@ std::string Context::Clipboard()
 {
     return s->read ? s->read() : s->clipboard;
 }
-std::span<const detail::EditEvent> Context::EditEvents() const
+std::span<const KeyboardEvent> Context::KeyboardEvents() const
 {
     return s->edits;
 }
@@ -540,6 +553,10 @@ bool Context::Pressed(uint64_t id) const
 bool Context::Released(uint64_t id) const
 {
     return s->released == id;
+}
+uint64_t Context::FocusedId() const
+{
+    return s->focus;
 }
 bool Context::Focused(uint64_t id) const
 {

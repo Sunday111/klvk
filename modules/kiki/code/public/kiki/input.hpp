@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace kiki
@@ -131,4 +132,12 @@ enum class Key : std::uint8_t
     Count,
 };
 
+// A key press or a UTF-8 range in Context::Characters() (key == Count).
+// Modifiers describe the instant of the event, including the key itself.
+struct KeyboardEvent
+{
+    Key key = Key::Count;
+    bool shift{}, ctrl{}, alt{}, super{};
+    std::size_t offset{}, length{};
+};
 }  // namespace kiki

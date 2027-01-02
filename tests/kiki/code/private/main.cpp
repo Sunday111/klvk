@@ -24,6 +24,43 @@ void Check(bool condition, const char* message)
     if (!condition) throw std::runtime_error(message);
 }
 
+void TestKeyboardEvents()
+{
+    Context ui;
+    ui.Keyboard(Key::LeftCtrl, true);
+    ui.Keyboard(Key::S, true);
+    ui.Keyboard(Key::S, true);
+    ui.Keyboard(Key::S, false);
+    ui.Keyboard(Key::LeftCtrl, false);
+    ui.Keyboard(Key::RightShift, true);
+    ui.Character(U':');
+    ui.Keyboard(Key::RightShift, false);
+    ui.Character(U'é');
+    ui.Keyboard(Key::Backspace, true);
+    ui.Character(U'a');
+    ui.Keyboard(Key::LeftAlt, true);
+    ui.Keyboard(Key::RightSuper, true);
+    ui.BeginFrame({640, 480}, .01f);
+    const auto events = ui.KeyboardEvents();
+    Check(
+        events.size() == 9 && events[8].alt && events[8].super && events[1].key == Key::S && events[1].ctrl &&
+            !ui.KeyDown(Key::LeftCtrl),
+        "Lost shortcut modifiers");
+    Check(
+        events[3].shift && ui.Characters().substr(events[3].offset, events[3].length) == ":" && !events[4].shift &&
+            events[4].key == Key::Count && ui.Characters().substr(events[4].offset, events[4].length) == "é" &&
+            events[5].key == Key::Backspace && events[6].offset == 3,
+        "Unordered keyboard input");
+    ui.EndFrame();
+    ui.Focus(42);
+    Check(ui.FocusedId() == 42, "Missing focus");
+    ui.Character(U'x');
+    ui.LoseFocus();
+    ui.BeginFrame({640, 480}, .01f);
+    Check(ui.KeyboardEvents().empty() && ui.Characters().empty() && !ui.FocusedId(), "Stale keyboard input");
+    ui.EndFrame();
+}
+
 struct FixedFont final : kiki::Font
 {
     Vec2f Measure(std::string_view text, float size) override
@@ -1037,6 +1074,7 @@ int main()
     {
         TestTree();
         TestInput();
+        TestKeyboardEvents();
         TestMarkdownFeatures();
         TestWindowLayers();
         TestRelease();

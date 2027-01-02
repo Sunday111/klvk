@@ -110,7 +110,7 @@ void Context::EditString(EditorState& state, Rect bounds, bool started)
         }
         if (Pressed(state.id) && !shift) anchor = caret;
     }
-    for (const auto& event : EditEvents()) detail::ApplyEdit(*this, event, text, caret, anchor, false);
+    for (const auto& event : KeyboardEvents()) detail::ApplyEdit(*this, event, text, caret, anchor, false);
 }
 
 void Context::DrawBuffer(EditorState& state, Rect bounds, bool valid)

@@ -17,10 +17,6 @@
 #include <type_traits>
 namespace kiki
 {
-namespace detail
-{
-struct EditEvent;
-}
 struct ImageRegion
 {
     Rect bounds{}, clip{};
@@ -65,7 +61,6 @@ class Context
         bool retire,
         std::span<const Rect> keep = {},
         bool hide = false);
-    [[nodiscard]] std::span<const detail::EditEvent> EditEvents() const;
     [[nodiscard]] bool WasFocused(uint64_t id) const;
     [[nodiscard]] Vec2f PressPosition() const;
     [[nodiscard]] Vec2f ReleasePosition() const;
@@ -235,6 +230,7 @@ public:
     bool Interact(uint64_t, Rect);
     bool InteractRegions(uint64_t, std::span<const Rect>);
     [[nodiscard]] bool Held(uint64_t) const;
+    [[nodiscard]] uint64_t FocusedId() const;
     [[nodiscard]] bool Focused(uint64_t) const;
     [[nodiscard]] bool Pressed(uint64_t) const;
     [[nodiscard]] bool Released(uint64_t) const;
@@ -246,6 +242,8 @@ public:
     void Label(Rect, View, Color);
     void Label(Rect r, View text) { Label(r, text, Get(style::Text)); }
     void DrawText(Rect, View, Color);
+    // Ordered key presses and text for this frame. Both views expire at the next BeginFrame.
+    [[nodiscard]] std::span<const KeyboardEvent> KeyboardEvents() const;
     [[nodiscard]] View Characters() const;
 #include "edit.inl"
 private:
