@@ -1,7 +1,7 @@
 private:
 struct EditorState
 {
-    uint64_t id{};
+    uint64_t id{}, owner{};
     std::string original;
     std::string buffer;
     size_t caret{};

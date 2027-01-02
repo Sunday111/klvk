@@ -27,7 +27,13 @@ class DockSpace
 {
 public:
     explicit DockSpace(std::string_view id);
-    void Register(const std::string& title, Dock home);
+    // The ID is used for layout persistence and passed to the drawing callback.
+    void Register(const std::string& id, Dock home, std::string_view title = {});
+    void SetTitle(std::string_view id, std::string_view title);
+    void Remove(Context&, std::string_view id);
+    void Redock(Context&, std::string_view id, Dock side);
+    void Select(Context&, std::string_view id);
+    [[nodiscard]] bool Visible(std::string_view id) const;
     void Reset();
     // Register all panels before loading. Unknown panels are ignored.
     [[nodiscard]] bool LoadLayout(std::string_view text);
@@ -39,12 +45,17 @@ public:
 
 private:
     [[nodiscard]] bool HasCenter() const;
+    [[nodiscard]] size_t Find(std::string_view id) const;
+    void Release(Context&, size_t index, bool hide = false);
+    void RepairSelection();
     struct Panel
     {
-        std::string name, window;
+        std::string name, label, window;
         Dock side, home;
+        std::optional<Dock> drawn{};
+        Rect content{}, tab{};
         Rect floating{.position = {40, 80}, .size = {295, 320}};
-        bool place = true;
+        bool place = true, expanded = true;
     };
     struct Drag
     {

@@ -52,15 +52,147 @@ DockSpace::DockSpace(std::string_view id)
     }
 }
 
-void DockSpace::Register(const std::string& title, Dock home)
+void DockSpace::Register(const std::string& id, Dock home, std::string_view title)
 {
     if (drawing) throw std::logic_error("Cannot register a panel during drawing");
     if (Index(home) >= docks.size()) throw std::invalid_argument("A panel needs a dock to return to");
-    if (title.empty() || title.contains('#') || std::ranges::find(panels, title, &Panel::name) != panels.end())
+    if (id.empty() || id.contains('#') || title.contains('#') ||
+        std::ranges::find(panels, id, &Panel::name) != panels.end())
     {
-        throw std::invalid_argument("Provide a unique panel title without #");
+        throw std::invalid_argument("Provide a unique panel ID and a title without #");
     }
-    panels.push_back({.name = title, .window = title + prefix + "float/" + title, .side = home, .home = home});
+    panels.push_back({.name = id, .label = {}, .window = {}, .side = home, .home = home});
+    SetTitle(id, title.empty() ? id : title);
+    RepairSelection();
+}
+
+size_t DockSpace::Find(std::string_view id) const
+{
+    const auto it = std::ranges::find(panels, id, &Panel::name);
+    if (it == panels.end()) throw std::invalid_argument("Unknown dock panel");
+    return static_cast<size_t>(it - panels.begin());
+}
+
+void DockSpace::SetTitle(std::string_view id, std::string_view title)
+{
+    if (drawing) throw std::logic_error("Cannot rename a panel during drawing");
+    if (title.empty() || title.contains('#')) throw std::invalid_argument("Provide a panel title without #");
+    auto& panel = panels[Find(id)];
+    panel.label = std::string(title) + "###" + panel.name;
+    panel.window = std::string(title) + prefix + "float/" + panel.name;
+}
+
+void DockSpace::RepairSelection()
+{
+    for (auto side : docks)
+    {
+        auto& index = selected[Index(side)];
+        if (index < panels.size() && panels[index].side == side) continue;
+        index = static_cast<size_t>(std::ranges::find(panels, side, &Panel::side) - panels.begin());
+    }
+}
+
+bool DockSpace::Visible(std::string_view id) const
+{
+    const auto index = Find(id);
+    const auto side = panels[index].side;
+    return side == Dock::Floating ? panels[index].expanded : selected[Index(side)] == index;
+}
+
+void DockSpace::Release(Context& ui, size_t index, bool hide)
+{
+    auto& panel = panels[index];
+    // A drop or layout reset changes the destination before the next paint.
+    if (const auto old = panel.drawn)
+    {
+        const auto slot = Index(*old);
+        const bool floating = *old == Dock::Floating;
+        if (!hide) panel.drawn.reset();
+        const bool retire =
+            floating || std::ranges::none_of(panels, [&](const Panel& other) { return other.drawn == old; });
+        std::vector<Rect> keep;
+        if (!retire)
+        {
+            for (size_t i = 0; i < panels.size(); ++i)
+            {
+                const auto& other = panels[i];
+                if (other.drawn != old) continue;
+                if (i != index && other.content.size.Min() > 0) keep.push_back(other.content);
+                if (hide || i < index) keep.push_back(other.tab);
+            }
+        }
+        ui.ForgetDockPanel(floating ? panel.window : panes[slot], panel.label, panel.name, retire, keep, hide);
+        if (retire && slot < dividers.size()) ui.ForgetDockPanel(dividers[slot], {}, {}, true);
+        panel.content = {};
+        if (!hide) panel.tab = {};
+    }
+    if (drag && drag->index == index) drag.reset();
+}
+
+void DockSpace::Remove(Context& ui, std::string_view id)
+{
+    if (drawing) throw std::logic_error("Cannot remove a panel during drawing");
+    const auto index = Find(id);
+    Release(ui, index);
+    panels.erase(panels.begin() + static_cast<std::ptrdiff_t>(index));
+    if (drag && drag->index > index) --drag->index;
+    for (auto& active : selected)
+    {
+        if (active == index)
+        {
+            active = panels.size();
+        }
+        else if (active > index)
+        {
+            --active;
+        }
+    }
+    if (!HasCenter())
+    {
+        for (size_t i = 0; i < panels.size(); ++i)
+        {
+            if (panels[i].side != Dock::Center) continue;
+            Release(ui, i);
+            panels[i].side = panels[i].home;
+        }
+    }
+    RepairSelection();
+    pending = true;
+}
+
+void DockSpace::Redock(Context& ui, std::string_view id, Dock side)
+{
+    if (drawing) throw std::logic_error("Cannot redock a panel during drawing");
+    if (Index(side) >= docks.size() || (side == Dock::Center && !HasCenter()))
+    {
+        throw std::invalid_argument("Invalid destination dock");
+    }
+    const auto index = Find(id);
+    if (panels[index].side != side)
+    {
+        Release(ui, index);
+        panels[index].side = side;
+        RepairSelection();
+        pending = true;
+    }
+    Select(ui, id);
+}
+
+void DockSpace::Select(Context& ui, std::string_view id)
+{
+    if (drawing) throw std::logic_error("Cannot select a panel during drawing");
+    const auto index = Find(id);
+    const auto side = panels[index].side;
+    if (side == Dock::Floating)
+    {
+        panels[index].place = panels[index].expanded = true;
+        return;
+    }
+    auto& current = selected[Index(side)];
+    if (current == index) return;
+    if (current < panels.size()) Release(ui, current, true);
+    current = index;
+    pending = true;
 }
 
 bool DockSpace::HasCenter() const
@@ -79,6 +211,7 @@ void DockSpace::Reset()
     }
     fractions = defaults;
     selected = {};
+    RepairSelection();
     drag.reset();
     changed = true;
 }
@@ -99,7 +232,7 @@ bool DockSpace::LoadLayout(std::string_view text)
     for (auto& panel : saved)
     {
         panel.side = panel.home;
-        panel.place = true;
+        panel.place = panel.expanded = true;
     }
     std::vector<bool> seen(saved.size());
     decltype(selected) active{};
@@ -132,6 +265,7 @@ bool DockSpace::LoadLayout(std::string_view text)
     }
     panels = std::move(saved);
     selected = active;
+    RepairSelection();
     fractions = ratios;
     drag.reset();
     pending = changed = false;
@@ -171,6 +305,17 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         bool& flag;
         ~Guard() { flag = false; }
     } guard{drawing};
+    for (size_t i = 0; i < panels.size(); ++i)
+    {
+        auto& panel = panels[i];
+        if (panel.drawn && panel.drawn != panel.side) Release(ui, i);
+    }
+    for (size_t i = 0; i < panels.size(); ++i)
+    {
+        auto& panel = panels[i];
+        panel.drawn = panel.side;
+        if (panel.side != Dock::Floating && selected[Index(panel.side)] != i) panel.content = {};
+    }
     const float grip = std::max(3.f, ui.Pixels(style::ColumnGap));
     std::array<Rect, docks.size()> regions{};
     auto view = area;
@@ -210,10 +355,13 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             selected[middle] = static_cast<size_t>(occupant - panels.begin());
         }
     }
-    auto contents = [&](std::string_view name)
+    auto contents = [&](Panel& panel)
     {
+        auto& name = panel.name;
         ui.Separator();
         ui.BeginChild(name, ui.Available());
+        if (!panel.content.Contains(ui.MousePressPosition(ButtonId::Left))) ui.DiscardPanelPress();
+        panel.content = ui.ContentClip();
         struct ClosePanel
         {
             Context& ui;
@@ -235,12 +383,12 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
     }
     auto tab = [&](size_t i, bool active)
     {
-        auto& name = panels[i].name;
+        auto& name = panels[i].label;
         auto id = ui.Id(name);
         Style theme;
         if (active) theme.Set(style::Field, ui.Get(style::Accent));
         auto local = ui.WithStyle(theme);
-        bool click = ui.Button(name);
+        bool click = ui.DockTab(name, panels[i].tab);
         if (ui.Pressed(id)) drag = Drag{.index = i, .start = ui.MousePressPosition(ButtonId::Left), .owner = id};
         return click;
     };
@@ -270,8 +418,8 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             }
             first = false;
         }
-        if (selected[slot] != previous) ui.DiscardPanelPress();
-        contents(panels[selected[slot]].name);
+        if (selected[slot] != previous) panels[previous].content = {};
+        contents(panels[selected[slot]]);
     }
     for (size_t i = 0; i < panels.size(); ++i)
     {
@@ -283,6 +431,8 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             {.position = p.floating.position, .size = p.floating.size, .save = false, .reset = p.place},
             &open);
         p.place = false;
+        p.expanded = expanded;
+        if (!expanded) p.tab = p.content = {};
         if (p.floating.position != ui.WindowPosition() || p.floating.size != ui.WindowSize())
         {
             changed = true;
@@ -291,7 +441,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         if (expanded)
         {
             tab(i, true);
-            contents(p.name);
+            contents(p);
         }
         else
         {
@@ -353,7 +503,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
                 else
                 {
                     panel.floating.position = mouse;
-                    panel.place = true;
+                    panel.place = panel.expanded = true;
                 }
                 pending = true;
             }
@@ -364,6 +514,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         changed = false;
         pending = true;
     }
+    RepairSelection();
     return regions[middle].size.Min() > 0 ? Rect{} : view;
 }
 }  // namespace kiki

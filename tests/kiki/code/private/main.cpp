@@ -251,6 +251,248 @@ void TestCenter()
     Check(free.size.x() >= 800 && free.size.y() > 400, "legacy centre occupied");
 }
 
+void TestPanelReplacement()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    kiki::DockSpace space("replace");
+    space.Register("view", kiki::Dock::Center);
+    space.Register("other", kiki::Dock::Center);
+    kiki::ImageRegion image;
+    uint64_t name{};
+    auto draw = [&](std::string_view value, bool edit)
+    {
+        space.Draw(
+            ui,
+            {.size = ui.Size()},
+            [&](std::string_view)
+            {
+                name = ui.Id("Name");
+                if (edit) ui.Focus(name);
+                Check(ui.InputText("Name", value).value == value, "replacement inherited a text buffer");
+                image = ui.Image({1}, {100, 100});
+            });
+        ui.EndFrame();
+    };
+    auto replace = [&]
+    {
+        space.Remove(ui, "view");
+        space.Register("view", kiki::Dock::Center);
+        space.Select(ui, "view");
+    };
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    draw("old", true);
+    ui.Move({750, 500});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    replace();
+    draw("new", false);
+    replace();
+    ui.Move(image.clip.position + Vec2f{10, 10});
+    ui.Mouse(ButtonId::Right, true);
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    draw("latest", false);
+    Check(!ui.ImagePressed(image, ButtonId::Right), "replacement inherited a press on a retired image");
+    ui.Mouse(ButtonId::Right, false);
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    ui.Focus(name);
+    replace();
+    Check(name && !ui.Focused(name), "replacement inherited focus assigned before drawing");
+    draw("fresh", false);
+}
+
+void TestPanelLifetime()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    kiki::DockSpace space("views");
+    using kiki::Dock;
+    space.Register("first", Dock::Center, "View");
+    space.Register("second", Dock::Center, "View");
+    space.Register("third", Dock::Right, "Other");
+    std::vector<std::string> shown;
+    uint64_t field{};
+    auto frame = [&]
+    {
+        shown.clear();
+        ui.BeginFrame({800, 600}, 1.f / 60);
+        space.Draw(
+            ui,
+            {.size = ui.Size()},
+            [&](std::string_view id)
+            {
+                shown.emplace_back(id);
+                if (id == "second")
+                {
+                    field = ui.Id("Hold");
+                    ui.Button("Hold");
+                }
+            });
+        return ui.EndFrame();
+    };
+    space.Select(ui, "second");
+    const auto saved = space.SaveLayout();
+    space.SetTitle("second", "Camera");
+    auto list = frame();
+    Check(
+        space.SaveLayout() == saved && std::ranges::count(list, "Camera", &kiki::Draw::text) == 1,
+        "title changed panel identity");
+    auto press = [&](std::string_view label)
+    {
+        auto item = std::ranges::find(list, label, &kiki::Draw::text);
+        Check(item != list.end(), "missing panel control");
+        ui.Move(item->bounds.position + Vec2f{2, 2});
+        ui.Mouse(ButtonId::Left, true);
+        frame();
+        Check(ui.IsActive(), "press did not capture");
+    };
+    press("Hold");
+    Check(ui.Focused(field), "button did not focus");
+    space.Redock(ui, "second", Dock::Right);
+    Check(!ui.IsActive() && !ui.Focused(field), "redock retained focus");
+    ui.Mouse(ButtonId::Left, false);
+    list = frame();
+    Check(
+        std::ranges::find(shown, "second") != shown.end() && std::ranges::find(shown, "first") != shown.end(),
+        "redock did not select");
+    press("Camera");
+    space.Remove(ui, "second");
+    Check(!ui.IsActive(), "removed tab retained capture");
+    ui.Move({350, 250});
+    ui.Mouse(ButtonId::Left, false);
+    list = frame();
+    Check(
+        space.Visible("third") && !space.SaveLayout().contains("Float") && !space.SaveLayout().contains("second"),
+        "removed tab moved its successor");
+    space.Register("second", Dock::Center, "Camera");
+    Check(space.LoadLayout(saved) && space.Visible("second"), "saved selection did not follow ID");
+    space.Select(ui, "first");
+    list = frame();
+    press("Camera");
+    space.Remove(ui, "first");
+    ui.Move({350, 250});
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(space.SaveLayout().contains("\"second\" Float"), "removing a sibling broke the drag");
+    frame();
+    ui.Move({360, 260});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(!space.Visible("second"), "collapsed panel counted as visible");
+    space.Select(ui, "second");
+    frame();
+    Check(space.Visible("second"), "did not reopen collapsed panel");
+    ui.Move({380, 320});
+    ui.Mouse(ButtonId::Right, true);
+    frame();
+    Check(ui.OverlayCapturesMouse(), "floating panel did not capture");
+    space.Remove(ui, "second");
+    ui.Move({10, 10});
+    frame();
+    Check(!ui.OverlayCapturesMouse(), "removed float retained pointer");
+    ui.Mouse(ButtonId::Right, false);
+    space.Register("first", Dock::Center);
+    space.Redock(ui, "third", Dock::Center);
+    list = frame();
+    press("Other");
+    space.Remove(ui, "first");
+    Check(!ui.IsActive(), "lost centre left a captured tab");
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(space.SaveLayout().contains("\"third\" Right"), "last centre did not restore side panel");
+    space.Remove(ui, "third");
+    frame();
+    Check(shown.empty(), "empty dock drew a panel");
+    space.Register("first", Dock::Center);
+    space.Register("second", Dock::Center);
+    frame();
+    ui.Move({15, 15});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    space.Remove(ui, "first");
+    frame();
+    Check(!ui.MouseClicked(ButtonId::Left), "queued press reached replacement panel");
+    space.Register("hidden", Dock::Center);
+    list = frame();
+    auto hold = std::ranges::find(list, "Hold", &kiki::Draw::text);
+    Check(hold != list.end(), "missing active tab");
+    ui.Move(hold->bounds.position + Vec2f{2, 2});
+    ui.Mouse(ButtonId::Left, true);
+    space.Remove(ui, "hidden");
+    frame();
+    Check(ui.Held(field), "removing a hidden tab lost a content press");
+    ui.Move({900, 900});
+    space.Register("other", Dock::Center);
+    space.Select(ui, "other");
+    Check(!ui.WantsMouse(), "hidden content kept pointer capture");
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    space.Register("last", Dock::Center);
+    list = frame();
+    const auto second = std::ranges::find(list, "second", &kiki::Draw::text);
+    Check(second != list.end(), "missing second tab");
+    ui.Move(second->bounds.position + Vec2f{2, 2});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    space.Remove(ui, "last");
+    frame();
+    Check(space.Visible("second"), "hidden sibling swallowed tab press");
+    space.Remove(ui, "other");
+    ui.Focus(field);
+    space.Remove(ui, "second");
+    Check(!ui.Focused(field), "removed panel retained programmatic focus");
+    frame();
+    Check(!ui.WantsMouse(), "empty centre still captured the pointer");
+    space.Register("left", Dock::Left);
+    frame();
+    ui.Move({161, 100});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    Check(ui.IsActive(), "divider did not capture");
+    space.Remove(ui, "left");
+    Check(!ui.IsActive(), "removed divider retained capture");
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    space.Register("A", Dock::Center);
+    space.Register("B", Dock::Right);
+    space.Register("C", Dock::Right);
+    list = frame();
+    const auto c = std::ranges::find(list, "C", &kiki::Draw::text);
+    Check(c != list.end(), "missing destination tab");
+    ui.Move(c->bounds.position + Vec2f{2, 2});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    space.Redock(ui, "A", Dock::Right);
+    frame();
+    Check(space.Visible("A"), "redock redirected a stale tab click");
+    list = frame();
+    press("C");
+    ui.Mouse(ButtonId::Left, false);
+    ui.Move({20, 500});
+    ui.Mouse(ButtonId::Left, true);
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    space.Remove(ui, "C");
+    space.Register("C", Dock::Right);
+    space.Draw(ui, {.size = ui.Size()}, [](std::string_view) {});
+    ui.EndFrame();
+    Check(space.Visible("A"), "replacement inherited tab release");
+    ui.Mouse(ButtonId::Left, false);
+    Check(
+        space.LoadLayout("layout1 .2 .24 .24\n\"B\" Float 0 100 100 200 200\n\"C\" Float 0 100 100 200 200"),
+        "overlap setup");
+    ui.Move({170, 170});
+    frame();
+    frame();
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    space.Remove(ui, "C");
+    Check(ui.WantsMouse() && ui.OverlayCapturesMouse(), "removing front panel exposed covered viewport");
+    space.Remove(ui, "B");
+    Check(!ui.OverlayCapturesMouse(), "last float retained capture");
+    ui.EndFrame();
+}
+
 void TestDockSpace()
 {
     Scene scene;
@@ -797,6 +1039,8 @@ int main()
         TestWindowLayers();
         TestRelease();
         TestCenter();
+        TestPanelReplacement();
+        TestPanelLifetime();
         TestDockSpace();
         TestWrappedText();
         TestRouting();

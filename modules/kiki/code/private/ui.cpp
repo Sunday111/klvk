@@ -50,6 +50,7 @@ struct Panel
 struct Layout
 {
     Panel* panel{};
+    IdType owner{};
     Rect clip{}, last{};
     Vec2f cursor{}, origin{}, limit{}, bottom{};
     float occupied{};
@@ -105,7 +106,14 @@ struct Context::State
     std::function<std::string()> read;
     std::unordered_map<IdType, Panel> panels;
     std::unordered_map<IdType, bool> expanded;
-    std::vector<IdType> ids{seed}, order, stops;
+    std::vector<IdType> ids{seed}, order;
+    struct Stop
+    {
+        IdType id, owner;
+    };
+    std::vector<Stop> stops, previous_stops;
+    IdType active_owner{}, focus_owner{}, released_owner{};
+    std::array<IdType, static_cast<size_t>(ButtonId::Count)> press_windows{};
     std::vector<Layout> stack;
     Layout layout;
     std::vector<TableState> tables;
@@ -177,6 +185,7 @@ void Context::Mouse(ButtonId b, bool down)
         s->grip_press[index] = owner && s->panels.at(owner).resize_grip.Contains(s->pos);
         if (b == ButtonId::Left) s->press_modal = s->modal;
         if (s->modal) owner = s->modal;
+        s->press_windows[index] = owner;
         auto& image = s->pressed_image[index];
         image = {};
         for (const auto& region : s->images)
@@ -390,6 +399,7 @@ void Context::BeginFrame(Vec2f size, float dt)
     // A previous drag can end just before the next press in this frame.
     s->images.clear();
     s->previous_offset = s->offset;
+    s->released_owner = s->active_owner;
     s->released = MouseClicked(ButtonId::Left) && MouseDown(ButtonId::Left) ? s->active : 0;
     if (MouseClicked(ButtonId::Left)) s->active = 0;
     s->wheel = std::exchange(s->pending_wheel, Vec2f{});
@@ -423,7 +433,7 @@ void Context::BeginFrame(Vec2f size, float dt)
         if (target.window == s->top && target.area.Contains(s->pos)) s->wheel_child = target.child;
     }
     s->wheel_targets.clear();
-    s->mouse_capture = s->top || s->active;
+    s->mouse_capture = s->top != 0;
     if (MouseClicked(ButtonId::Left) && !s->consumed)
     {
         if (s->top && s->panels.contains(s->top)) s->Raise(s->top);
@@ -437,11 +447,14 @@ void Context::BeginFrame(Vec2f size, float dt)
     }
     if (KeyPressed(Key::Tab) && !s->stops.empty())
     {
-        auto it = std::find(s->stops.begin(), s->stops.end(), s->focus);
+        auto it = std::ranges::find(s->stops, s->focus, &State::Stop::id);
         auto n = s->stops.size();
         size_t i = it == s->stops.end() ? n - 1 : static_cast<size_t>(it - s->stops.begin());
-        Focus(s->stops[(i + (KeyDown(Key::LeftShift) || KeyDown(Key::RightShift) ? n - 1 : 1)) % n]);
+        const auto stop = s->stops[(i + (KeyDown(Key::LeftShift) || KeyDown(Key::RightShift) ? n - 1 : 1)) % n];
+        Focus(stop.id);
+        s->focus_owner = stop.owner;
     }
+    s->previous_stops.swap(s->stops);
     s->stops.clear();
 }
 void Context::Overlay(View text)
@@ -460,6 +473,7 @@ const DrawList& Context::EndFrame()
     for (auto id : s->order)
     {
         auto& p = s->panels.at(id);
+        if (!p.visible) p.painted = {};
         if (p.visible)
         {
             for (size_t j = p.begin; j < p.end; ++j)
@@ -535,6 +549,16 @@ void Context::Focus(uint64_t id)
 {
     if (s->focus != id) s->typing = false;
     s->focus = id;
+    s->focus_owner = s->layout.owner;
+    if (!id) return;
+    // Programmatic focus can target a control before its panel is drawn.
+    for (const auto* stops : {&s->stops, &s->previous_stops})
+    {
+        const auto it = std::ranges::find(*stops, id, &State::Stop::id);
+        if (it == stops->end()) continue;
+        s->focus_owner = it->owner;
+        break;
+    }
 }
 void Context::TextFocus(bool v)
 {
@@ -565,22 +589,28 @@ bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
         if (editor_.id == id) CancelEditing();
         return false;
     }
-    if (!s->chrome && !clipped) s->stops.push_back(id);
+    if (!s->chrome && !clipped) s->stops.push_back({.id = id, .owner = s->layout.owner});
     const bool previous_release = Released(id);
     if (!s->consumed && clicked)
     {
         if (previous_release) s->released = 0;
+        s->active_owner = s->layout.owner;
         s->pressed = s->active = id;
         s->consumed = true;
         Focus(id);
     }
-    if (Focused(id)) s->focus_seen = true;
+    if (Focused(id))
+    {
+        s->focus_seen = true;
+        s->focus_owner = s->layout.owner;
+    }
     if (Held(id))
     {
         s->active_seen = true;
         if (s->mouse.up[0] && !MouseDown(ButtonId::Left))
         {
             s->released = id;
+            s->released_owner = s->active_owner;
             s->active = 0;
             return released_inside;
         }
@@ -728,6 +758,7 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     s->layout = {};
     auto& l = s->layout;
     l.panel = &p;
+    l.owner = id;
     l.clip = {.position = {}, .size = s->size};
     s->chrome = true;
     Rect bar, close, toggle, title;
@@ -1161,9 +1192,89 @@ std::optional<Vec2f> Context::MouseReleasePosition(ButtonId button) const
     return s->release_position[index];
 }
 
+uint64_t Context::ControlOwner() const
+{
+    return s->layout.owner;
+}
+
+Rect Context::ContentClip() const
+{
+    return s->layout.clip;
+}
+
+bool Context::DockTab(View label, Rect& previous)
+{
+    // A rename or insertion can put a different tab under a queued press.
+    const bool consumed = s->consumed;
+    const bool blocked = MouseClicked(ButtonId::Left) && !previous.Contains(MousePressPosition(ButtonId::Left));
+    if (blocked) s->consumed = true;
+    const bool action = Button(label);
+    previous = Clip(s->layout.last, s->layout.clip);
+    if (blocked) s->consumed = consumed;
+    return action;
+}
+
+void Context::ForgetDockPanel(View window, View label, View child, bool retire, std::span<const Rect> keep, bool hide)
+{
+    const auto id = Hash(window);
+    const auto tab = Hash(label, id);
+    const auto content = Hash(child, id);
+    auto owns = [&](IdType control, IdType owner)
+    {
+        return control == tab || owner == content || (retire && owner == id);
+    };
+    if (owns(s->focus, s->focus_owner)) Focus(0);
+    if (owns(editor_.id, editor_.owner)) editor_.id = 0;
+    if (owns(closing_editor_.id, closing_editor_.owner)) closing_editor_.id = 0;
+    std::erase_if(s->images, [&](const auto& image) { return owns(0, image.owner); });
+    if (owns(s->active, s->active_owner)) s->active = 0;
+    if (owns(s->pressed, s->active_owner)) s->pressed = 0;
+    if (owns(s->released, s->released_owner)) s->released = 0;
+    for (auto* stops : {&s->stops, &s->previous_stops})
+    {
+        std::erase_if(*stops, [&](auto stop) { return owns(stop.id, stop.owner); });
+    }
+    if (!hide) s->panels.erase(content);
+    auto affected = [&](Vec2f point)
+    {
+        return std::ranges::none_of(keep, [&](Rect area) { return area.Contains(point); });
+    };
+    std::erase_if(s->wheel_targets, [&](const auto& target) { return target.child == content; });
+    if (s->top == id && affected(MousePressPosition(ButtonId::Left))) s->consumed = true;
+    for (size_t i = 0; i < s->press_windows.size(); ++i)
+    {
+        if (s->press_windows[i] != id || !affected(s->press_origin[i])) continue;
+        if (s->mouse.pending[i])
+        {
+            s->mouse.pending[i] = false;
+            s->mouse.down[i] = false;
+        }
+        s->pressed_image[i] = {};
+        if (retire) s->overlay_drag[i] = false;
+    }
+    if (!retire) return;
+    std::erase(s->order, id);
+    s->panels.erase(id);
+    if (s->top == id) s->top = 0;
+    if (s->release_top == id) s->release_top = 0;
+    // Between BeginFrame and Draw the remaining windows have not yet set visible.
+    s->mouse_capture = false;
+    s->over_overlay = s->modal != 0;
+    for (auto other : s->order)
+    {
+        const auto& panel = s->panels.at(other);
+        if (!panel.painted.Contains(s->pos)) continue;
+        s->mouse_capture = true;
+        if (panel.layer != Layer::Fixed) s->over_overlay = true;
+    }
+}
+
 void Context::DiscardPanelPress()
 {
-    if (s->current == s->top && MouseClicked(ButtonId::Left)) s->consumed = true;
+    if (MouseClicked(ButtonId::Left) && s->Eligible() && s->layout.clip.Contains(MousePressPosition(ButtonId::Left)))
+    {
+        s->consumed = true;
+    }
 }
 
 bool Context::ImagePressed(const ImageRegion& image, ButtonId button) const
@@ -1194,7 +1305,8 @@ ImageRegion Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
         .bounds = bounds,
         .clip = Clip(bounds, s->layout.clip),
         .window = s->disabled.back() ? 0 : s->current,
-        .scope = Id("##image")};
+        .scope = Id("##image"),
+        .owner = ControlOwner()};
     s->images.push_back(image);
     return image;
 }
@@ -1207,6 +1319,7 @@ void Context::BeginChild(View name, Vec2f size)
     p.save = false;
     auto& l = s->layout;
     l.panel = &p;
+    if (l.owner == s->current) l.owner = s->ids.back();
     l.clip = Clip(r, l.clip);
     if (p.overflow.y() > 0) s->wheel_targets.push_back({.window = s->current, .child = s->ids.back(), .area = l.clip});
     if (s->wheel_child == s->ids.back() && s->Eligible() && l.clip.Contains(s->pos))
