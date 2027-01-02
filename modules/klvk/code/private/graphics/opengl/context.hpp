@@ -25,6 +25,7 @@ public:
         const rhi::RenderingSettings& settings,
         const rhi::Requirements& requirements,
         bool hardware_only);
+    explicit Context(Window& secondary);
     ~Context();
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;

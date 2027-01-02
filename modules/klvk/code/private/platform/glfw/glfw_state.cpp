@@ -106,20 +106,24 @@ void GlfwState::WaitEvents() const
     glfwWaitEvents();
 }
 
-void GlfwState::ConfigureUi(Window& window) const
+void GlfwState::UpdateScale(Window& window)
 {
     auto* handle = Handle(window);
-    auto& ui = window.app_->GetUi();
+    auto& ui = window.GetUi();
     float scale = 1.f;
     glfwGetWindowContentScale(handle, &scale, nullptr);
     if (scale > 0.f) ui.SetScale(scale);
+}
+void GlfwState::ConfigureUi(Window& window) const
+{
+    UpdateScale(window);
     if (window.IsPlatformInputEnabled()) ConnectClipboard(window);
 }
 
 void GlfwState::ConnectClipboard(Window& window)
 {
     auto* handle = Handle(window);
-    window.app_->GetUi().SetClipboardHandlers(
+    window.GetUi().SetClipboardHandlers(
         [handle](std::string_view text) { glfwSetClipboardString(handle, std::string(text).c_str()); },
         [handle]
         {

@@ -1,6 +1,12 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <fmt/format.h>
+#ifdef KLVK_WAYLAND
+#define GLFW_EXPOSE_NATIVE_WAYLAND
+#include <GLFW/glfw3native.h>
+
+#include <chrono>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -123,6 +129,12 @@ struct Window::Impl
         window->OnKey(*mapped, input);
     }
 
+    std::unique_ptr<kiki::Context> ui;
+    std::unique_ptr<events::EventManager> events;
+#ifdef KLVK_WAYLAND
+    wl_callback* pending{};
+    std::chrono::steady_clock::time_point requested{};
+#endif
     GLFWwindow* window = nullptr;
     Backend backend = Backend::Glfw;
 };
@@ -136,6 +148,11 @@ Window::Window(Application& app, u32 width, u32 height, Backend backend)
       width_(width),
       height_(height)
 {
+    if (backend == Backend::Secondary)
+    {
+        impl_->ui = std::make_unique<kiki::Context>();
+        impl_->events = std::make_unique<events::EventManager>();
+    }
     impl_->backend = backend;
     Create();
 }
@@ -150,6 +167,57 @@ Window::~Window()
     Destroy();
 }
 
+kiki::Context& Window::GetUi()
+{
+    return impl_->ui ? *impl_->ui : app_->GetUi();
+}
+events::EventManager& Window::GetEventManager()
+{
+    return impl_->events ? *impl_->events : app_->GetEventManager();
+}
+bool Window::WaitingForFrame() const noexcept
+{
+#ifdef KLVK_WAYLAND
+    return impl_->pending != nullptr;
+#else
+    return false;
+#endif
+}
+void Window::CancelFrame()
+{
+#ifdef KLVK_WAYLAND
+    if (impl_->pending) wl_callback_destroy(std::exchange(impl_->pending, nullptr));
+#endif
+}
+void Window::RequestFrame()
+{
+#ifdef KLVK_WAYLAND
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) return;
+    static constexpr wl_callback_listener listener{
+        .done = [](void* data, wl_callback*, u32) { static_cast<Window*>(data)->CancelFrame(); }};
+    impl_->pending = wl_surface_frame(glfwGetWaylandWindow(impl_->window));
+    wl_callback_add_listener(impl_->pending, &listener, this);
+    impl_->requested = std::chrono::steady_clock::now();
+#endif
+}
+bool Window::Minimized() const noexcept
+{
+#ifdef KLVK_WAYLAND
+    // Allow normal refresh jitter without tearing down UI focus. A hidden
+    // Wayland surface stops receiving callbacks until it becomes visible.
+    if (WaitingForFrame() && std::chrono::steady_clock::now() - impl_->requested > std::chrono::milliseconds(250))
+    {
+        return true;
+    }
+#endif
+    return impl_->window && glfwGetWindowAttrib(impl_->window, GLFW_ICONIFIED);
+}
+void Window::Restore()
+{
+    if (!impl_->window) return;
+    glfwRestoreWindow(impl_->window);
+    glfwFocusWindow(impl_->window);
+}
 void Window::CancelClose() noexcept
 {
     if (impl_->window) glfwSetWindowShouldClose(impl_->window, GLFW_FALSE);
@@ -258,10 +326,18 @@ void Window::Create()
         return;
     }
 
-    impl_->window = glfwCreateWindow(static_cast<int>(width_), static_cast<int>(height_), "klvk", nullptr, nullptr);
+    auto* share =
+        impl_->backend == Backend::Secondary && app_->IsOpenGL() ? GlfwState::Handle(app_->GetWindow()) : nullptr;
+    impl_->window = glfwCreateWindow(static_cast<int>(width_), static_cast<int>(height_), "klvk", nullptr, share);
 
     if (!impl_->window) throw std::runtime_error(fmt::format("Failed to create window"));
 
+    if (impl_->backend == Backend::Secondary)
+    {
+        const auto pixels = GetFramebufferSize();
+        width_ = pixels.x();
+        height_ = pixels.y();
+    }
     glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     glfwSetWindowUserPointer(impl_->window, this);
     glfwSetFramebufferSizeCallback(impl_->window, Impl::FramebufferSizeCallback);
@@ -279,7 +355,7 @@ void Window::SeedCursor(std::optional<Vec2f> position)
 {
     // Runs without a recorded or native pointer must not hover a widget at the origin.
     cursor_ = position.value_or(Vec2f{-1'000'000.f, -1'000'000.f});
-    app_->GetUi().SeedCursor(cursor_);
+    GetUi().SeedCursor(cursor_);
 }
 
 void Window::RefreshCursorPosition()
@@ -295,6 +371,7 @@ void Window::Destroy()
 {
     if (impl_->window)
     {
+        CancelFrame();
         glfwDestroyWindow(impl_->window);
         impl_->window = nullptr;
     }
@@ -306,14 +383,14 @@ void Window::OnResize(int width, int height)
     width_ = static_cast<u32>(width);
     height_ = static_cast<u32>(height);
 
-    app_->GetEventManager().Emit(events::OnWindowResize{.previous = prev_size, .current{width, height}});
+    GetEventManager().Emit(events::OnWindowResize{.previous = prev_size, .current{width, height}});
 }
 
 void Window::SetPlatformInputEnabled(bool enabled) noexcept
 {
     if (!enabled && platform_input_enabled_)
     {
-        auto& ui = app_->GetUi();
+        auto& ui = GetUi();
         ui.SetClipboardHandlers({}, {});
         ui.SetClipboard({});
     }
@@ -353,28 +430,28 @@ void Window::OnFocusLost()
         glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
     input_mode_ = false;
-    app_->GetUi().LoseFocus();
-    app_->GetEventManager().Emit(events::OnFocusLost{});
+    GetUi().LoseFocus();
+    GetEventManager().Emit(events::OnFocusLost{});
 }
 
 void Window::OnMouseMove(Vec2f new_cursor)
 {
     auto prev = cursor_;
     cursor_ = new_cursor;
-    app_->GetUi().Move(cursor_);
-    app_->GetEventManager().Emit(events::OnMouseMove{.previous = prev, .current = cursor_});
+    GetUi().Move(cursor_);
+    GetEventManager().Emit(events::OnMouseMove{.previous = prev, .current = cursor_});
 }
 
 void Window::OnMouseButton(MouseButton button, InputAction action)
 {
     mouse_buttons_.set(static_cast<size_t>(button), action == InputAction::Press);
-    app_->GetUi().Mouse(button, action == InputAction::Press);
-    app_->GetEventManager().Emit(events::OnMouseButton{.button = button, .action = action});
+    GetUi().Mouse(button, action == InputAction::Press);
+    GetEventManager().Emit(events::OnMouseButton{.button = button, .action = action});
 
     if (button != MouseButton::Right) return;
     if (action == InputAction::Press)
     {
-        if (app_->GetUi().WantsMouse()) return;
+        if (GetUi().WantsMouse()) return;
         if (impl_->window && platform_input_enabled_)
         {
             glfwSetInputMode(impl_->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -390,21 +467,21 @@ void Window::OnMouseButton(MouseButton button, InputAction action)
 
 void Window::OnMouseScroll(float dx, float dy)
 {
-    app_->GetUi().Wheel({dx, dy});
-    app_->GetEventManager().Emit(events::OnMouseScroll{.value = {dx, dy}});
+    GetUi().Wheel({dx, dy});
+    GetEventManager().Emit(events::OnMouseScroll{.value = {dx, dy}});
 }
 
 void Window::OnKey(Key key, InputAction action)
 {
     keys_.set(static_cast<size_t>(key), action == InputAction::Press);
-    app_->GetUi().Keyboard(key, action == InputAction::Press);
-    app_->GetEventManager().Emit(events::OnKey{.key = key, .action = action});
+    GetUi().Keyboard(key, action == InputAction::Press);
+    GetEventManager().Emit(events::OnKey{.key = key, .action = action});
 }
 
 void Window::OnTextInput(u32 codepoint)
 {
-    app_->GetUi().Character(static_cast<char32_t>(codepoint));
-    app_->GetEventManager().Emit(events::OnTextInput{.codepoint = codepoint});
+    GetUi().Character(static_cast<char32_t>(codepoint));
+    GetEventManager().Emit(events::OnTextInput{.codepoint = codepoint});
 }
 
 bool Window::IsFocused() const noexcept

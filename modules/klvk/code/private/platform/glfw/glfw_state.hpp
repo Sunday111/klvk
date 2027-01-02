@@ -30,6 +30,7 @@ public:
     void PollEvents() const;
     void WaitEvents() const;
     void ConfigureUi(Window& window) const;
+    static void UpdateScale(Window& window);
     static void ConnectClipboard(Window& window);
 
 private:

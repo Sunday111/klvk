@@ -6,6 +6,8 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_clock.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_pacing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/application_frame_pacing.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/native_windows.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/application/native_windows.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_framebuffer_readback.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_framebuffer_readback.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/diagnostics/capture/diagnostic_output.hpp

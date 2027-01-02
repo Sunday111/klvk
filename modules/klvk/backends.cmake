@@ -21,3 +21,10 @@ if(NOT KLVK_ENABLE_OPENGL)
     list(FILTER klvk_sources EXCLUDE REGEX "/code/(private/graphics|public/klvk)/opengl/[^/]+$")
 endif()
 set_property(TARGET klvk PROPERTY SOURCES "${klvk_sources}")
+
+# GLFW cannot report minimisation on Wayland. Multi-window presentation
+# follows compositor frame callbacks on the underlying surface instead.
+if(GLFW_BUILD_WAYLAND)
+    target_compile_definitions(klvk PRIVATE KLVK_WAYLAND)
+    target_link_libraries(klvk PRIVATE wayland-client)
+endif()

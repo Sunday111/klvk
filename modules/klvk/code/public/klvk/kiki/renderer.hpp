@@ -34,6 +34,8 @@ public:
     [[nodiscard]] size_t GetDrawCallCount() const noexcept;
 
 private:
+    friend class NativeWindows;
+    void Upload(const kiki::DrawList& commands, edt::Vec2f size);
     void Prepare(const kiki::DrawList&, edt::Vec2f, std::shared_ptr<const void> target);
     struct State;
     std::unique_ptr<State> state_;

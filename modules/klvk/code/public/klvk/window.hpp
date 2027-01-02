@@ -8,8 +8,16 @@
 #include "klvk/input.hpp"
 #include "klvk/integral_aliases.hpp"
 
+namespace kiki
+{
+class Context;
+}
 namespace klvk
 {
+namespace events
+{
+class EventManager;
+}
 
 using namespace edt::lazy_matrix_aliases;  // NOLINT
 
@@ -24,6 +32,11 @@ public:
     Window(Application& app, u32 width, u32 height);
     ~Window();
 
+    [[nodiscard]] kiki::Context& GetUi();
+    [[nodiscard]] events::EventManager& GetEventManager();
+    [[nodiscard]] bool Drawable() const noexcept { return drawable_; }
+    [[nodiscard]] bool Minimized() const noexcept;
+    void Restore();
     [[nodiscard]] bool ShouldClose() const noexcept;
     void CancelClose() noexcept;
     [[nodiscard]] u32 GetWidth() const noexcept { return width_; }
@@ -60,6 +73,7 @@ public:
 
 private:
     friend class Application;
+    friend class NativeWindows;
     friend class DiagnosticInputPlayer;
     friend class DiagnosticInputPlayerTest;
     friend class GlfwState;
@@ -68,6 +82,7 @@ private:
     {
         Glfw,
         Offscreen,
+        Secondary,
     };
 
     Window(Application& app, u32 width, u32 height, Backend backend);
@@ -87,6 +102,9 @@ private:
     [[nodiscard]] bool IsPlatformInputEnabled() const noexcept;
     static u32 MakeWindowId();
 
+    [[nodiscard]] bool WaitingForFrame() const noexcept;
+    void RequestFrame();
+    void CancelFrame();
     void Create();
     void Destroy();
     void OnResize(int width, int height);
@@ -107,6 +125,7 @@ private:
     std::optional<Vec2<u32>> fixed_framebuffer_size_;
     std::bitset<static_cast<size_t>(Key::Count)> keys_;
     std::bitset<static_cast<size_t>(MouseButton::Count)> mouse_buttons_;
+    bool drawable_ = true;
     bool input_mode_ = false;
     bool platform_input_enabled_ = true;
     bool replay_controls_enabled_ = false;

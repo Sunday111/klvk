@@ -451,9 +451,13 @@ size_t KikiRenderer::GetDrawCallCount() const noexcept
 
 void KikiRenderer::Upload(const kiki::DrawList& commands)
 {
+    Upload(commands, state_->app.GetUi().Size());
+}
+void KikiRenderer::Upload(const kiki::DrawList& commands, edt::Vec2f size)
+{
     state_->prepared = false;
     state_->app.CheckDisplayUpload();
-    Prepare(commands, state_->app.GetUi().Size(), nullptr);
+    Prepare(commands, size, nullptr);
 }
 void KikiRenderer::UploadTarget(const kiki::DrawList& commands, const rhi::Texture& destination)
 {

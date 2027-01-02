@@ -67,6 +67,13 @@ public:
     virtual void Run();
     void RunWithArguments(int argc, char** argv, VideoEncodingDevice default_video_device = VideoEncodingDevice::Cpu);
     void RunWithArguments(RunArguments arguments);
+    // Opt into UI-only windows sharing a renderer. Open and close them during
+    // Initialize or BetweenFrames. Build the UIs and shared render targets once
+    // in BeforeSwapchainRender. Tick has no implicit display pass in this mode.
+    [[nodiscard]] bool CanOpenWindows() const noexcept;
+    Window& OpenWindow(std::string_view title, edt::Vec2<u32> size);
+    void CloseWindow(Window& window);
+    virtual void BetweenFrames() {}
     virtual void PreTick();
     virtual void BeforeSwapchainRender() {}
     virtual void Tick();
