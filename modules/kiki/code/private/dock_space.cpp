@@ -92,6 +92,11 @@ void DockSpace::RepairSelection()
     }
 }
 
+Dock DockSpace::Location(std::string_view id) const
+{
+    return panels[Find(id)].side;
+}
+
 bool DockSpace::Visible(std::string_view id) const
 {
     const auto index = Find(id);

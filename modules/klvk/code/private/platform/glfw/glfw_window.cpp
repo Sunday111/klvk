@@ -215,7 +215,7 @@ bool Window::Minimized() const noexcept
 void Window::Restore()
 {
     if (!impl_->window) return;
-    glfwRestoreWindow(impl_->window);
+    if (glfwGetWindowAttrib(impl_->window, GLFW_ICONIFIED)) glfwRestoreWindow(impl_->window);
     glfwFocusWindow(impl_->window);
 }
 void Window::CancelClose() noexcept
