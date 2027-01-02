@@ -39,18 +39,13 @@ enum class Layer : std::uint8_t
 struct Panel
 {
     Layer layer = Layer::Floating;
-    Rect area{};
-    float title_height{};
+    Rect area{}, resize_grip{};
+    Rect painted{};
     Vec2f scroll{}, overflow{};
     bool collapsed = false, save = true, visible = false;
     size_t begin{}, end{};
     bool autosize{};
-    [[nodiscard]] bool Hit(Vec2f point) const
-    {
-        Rect bounds = area;
-        if (collapsed) bounds.size.y() = title_height;
-        return visible && bounds.Contains(point);
-    }
+    [[nodiscard]] bool Hit(Vec2f point) const { return visible && painted.Contains(point); }
 };
 struct Layout
 {
@@ -123,6 +118,7 @@ struct Context::State
     std::vector<WheelTarget> wheel_targets;
     IdType wheel_child{};
     bool chrome{}, activation_consumed{}, over_overlay{};
+    std::array<Vec2f, static_cast<size_t>(ButtonId::Count)> press_origin{};
     std::array<bool, static_cast<size_t>(ButtonId::Count)> overlay_drag{};
     IdType modal{}, current{}, top{}, active{}, focus{}, pressed{}, released{};
     bool hovered{}, typing{}, consumed{}, mouse_capture{}, focus_seen{}, active_seen{};
@@ -168,6 +164,7 @@ void Context::Mouse(ButtonId b, bool down)
     if (b >= ButtonId::Count) return;
     if (down && !MouseDown(b))
     {
+        s->press_origin[static_cast<size_t>(b)] = s->pos;
         // Motion later in the same frame must not change ownership of this drag.
         s->overlay_drag[static_cast<size_t>(b)] =
             s->modal || std::ranges::any_of(
@@ -690,7 +687,6 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     auto& l = s->layout;
     l.panel = &p;
     l.clip = {.position = {}, .size = s->size};
-    p.title_height = h;
     s->chrome = true;
     Rect bar{.position = r.position, .size = {r.size.x(), h}};
     Rect close{.position = bar.position + Vec2f{bar.size.x() - h, 0}, .size = {h, h}};
@@ -712,6 +708,7 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     if (layer == Layer::Modal) p.collapsed = false;
     Rect box = r;
     if (p.collapsed) box.size.y() = h;
+    p.painted = box;
     if (box.Contains(s->pos))
     {
         s->mouse_capture = true;
@@ -733,10 +730,12 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         Chevron(*this, toggle, !p.collapsed);
         Label(title, Visible(name), Get(style::Text));
     }
+    p.resize_grip = {};
     if (!p.collapsed && !options.fixed && !options.autosize)
     {
         const float grip = Pixels(style::ResizeGrip);
         Rect corner{.position = r.position + r.size - Vec2f{grip, grip}, .size = {grip, grip}};
+        p.resize_grip = corner;
         Interact(resize, corner);
         if (Pressed(resize)) s->offset = s->click - r.size;
         Fill(corner, Hovered() ? Get(style::Accent) : Get(style::Field));
@@ -1089,9 +1088,26 @@ void Context::EndTable()
     t.widths.clear();
     --s->table_depth;
 }
-void Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
+Vec2f Context::MousePressPosition(ButtonId button) const
 {
-    Emit(Place(size), {.r = 255, .g = 255, .b = 255}, {}, texture, a, b);
+    return s->press_origin.at(static_cast<size_t>(button));
+}
+
+bool Context::ImageContains(const ImageRegion& image, Vec2f point) const
+{
+    if (!image.window || (s->modal && s->modal != image.window) || !image.clip.Contains(point)) return false;
+    for (auto it = s->order.rbegin(); it != s->order.rend(); ++it)
+    {
+        const auto& panel = s->panels.at(*it);
+        if (panel.Hit(point)) return *it == image.window && !panel.resize_grip.Contains(point);
+    }
+    return false;
+}
+ImageRegion Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
+{
+    const auto bounds = Place(size);
+    Emit(bounds, {.r = 255, .g = 255, .b = 255}, {}, texture, a, b);
+    return {.bounds = bounds, .clip = Clip(bounds, s->layout.clip), .window = s->disabled.back() ? 0 : s->current};
 }
 void Context::BeginChild(View name, Vec2f size)
 {
@@ -1115,7 +1131,7 @@ void Context::BeginChild(View name, Vec2f size)
 void Context::EndChild()
 {
     auto& l = s->layout;
-    l.panel->overflow.y() = std::max(0.f, l.bottom.y() - l.limit.y());
+    l.panel->overflow.y() = std::max(0.f, l.occupied - l.limit.y());
     l.panel->scroll.y() = std::min(l.panel->overflow.y(), l.panel->scroll.y());
     s->layout = s->stack.back();
     s->stack.pop_back();

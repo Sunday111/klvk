@@ -124,6 +124,14 @@ auto viewport = workspace.Draw(ui, {{}, ui.Size()}, [&](std::string_view name) {
 });
 ```
 
+Register a panel with `Dock::Center` to use the centre as a tabbed pane. While occupied, `Draw` returns
+an empty rectangle. Drop a tab on the top strip of the centre to dock it there, even when the pane is empty.
+Without a centre registration the remaining rectangle stays available to the application.
+
+`ui.Image` returns the full bounds and the visible clip. After laying out all panels, use
+`ui.ImageContains(image, point)` to check clipping and which window is on top. For a new press, use
+`ui.MousePressPosition(button)` so motion later in the frame cannot change where the drag began.
+
 Drag a tab to another dock or into the centre to float it. Drag a floating title bar to reposition the window.
 The close button returns the panel to its home dock. Call `Reset()` outside the draw callback to restore defaults.
 Use `OverlayCapturesMouse()` to exclude floating windows, modals and their drags from a fixed viewport's input.

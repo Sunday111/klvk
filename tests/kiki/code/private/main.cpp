@@ -49,6 +49,101 @@ struct Scene
     }
 };
 
+void TestCenter()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    kiki::DockSpace space("world");
+    space.Register("Log", kiki::Dock::Bottom);
+    space.Register("View", kiki::Dock::Center);
+    Check(space.LoadLayout("layout1 .2 .24 .24\n\"Log\" Bottom 1 1 1 80 80"), "pre-centre layout");
+    kiki::ImageRegion image;
+    kiki::Rect unused;
+    bool fit = false;
+    auto frame = [&](bool cover = false)
+    {
+        ui.BeginFrame({800, 600}, 1.f / 60);
+        image = {};
+        unused = space.Draw(
+            ui,
+            {.size = ui.Size()},
+            [&](std::string_view name)
+            {
+                if (name == "View") image = ui.Image({34}, fit ? ui.Available() : Vec2f{200, 600});
+            });
+        if (cover)
+        {
+            ui.BeginWindow("Cover", {.position = image.bounds.position, .size = {120, 130}, .autosize = true});
+            ui.EndWindow();
+        }
+        return ui.EndFrame();
+    };
+    auto draws = frame();
+    Check(unused.size == Vec2f{} && image.clip.size.y() < image.bounds.size.y(), "centre image clip");
+    Check(
+        !ui.ImageContains(image, image.clip.position + Vec2f{20, image.clip.size.y() + 1}),
+        "clipped image took input");
+    auto drag = [&](Vec2f point)
+    {
+        const auto tab = std::ranges::find(draws.rbegin(), draws.rend(), "View", &kiki::Draw::text);
+        Check(tab != draws.rend(), "missing tab");
+        ui.Move(tab->bounds.position + Vec2f{2, 2});
+        ui.Mouse(ButtonId::Left, true);
+        frame();
+        ui.Move(point);
+        frame();
+        ui.Mouse(ButtonId::Left, false);
+        frame();
+        draws = frame();
+    };
+    fit = true;
+    drag({300, 140});
+    Check(space.SaveLayout().contains("\"View\" Float") && unused.size.x() >= 800, "centre tab did not float");
+    const auto point = image.clip.position + Vec2f{40, 90};
+    const auto initial = image.bounds.position;
+    ui.Move(point);
+    frame();
+    ui.Wheel({0, -1});
+    frame();
+    Check(image.bounds.position == initial, "fit image scrolled on wheel");
+    const auto grip = image.clip.position + image.clip.size - Vec2f{3, 3};
+    ui.Move(grip);
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    Check(ui.IsActive() && !ui.ImageContains(image, grip), "resize grip passed click to image");
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    ui.Move(point);
+    ui.Mouse(ButtonId::Right, true);
+    ui.Move({5, 5});
+    frame();
+    Check(ui.ImageContains(image, ui.MousePressPosition(ButtonId::Right)), "floating image missed press");
+    ui.Mouse(ButtonId::Right, false);
+    frame(true);
+    Check(!ui.ImageContains(image, point), "covered image took input");
+    draws = frame();
+    Check(ui.ImageContains(image, point), "exposed image rejected input");
+    drag({400, 15});
+    Check(space.SaveLayout().contains("\"View\" Center 1") && unused.size == Vec2f{}, "redock at centre");
+    const auto docked = space.SaveLayout();
+    space.Reset();
+    Check(space.LoadLayout(docked) && space.SaveLayout() == docked, "centre layout round trip");
+    kiki::DockSpace old("legacy");
+    old.Register("Log", kiki::Dock::Bottom);
+    Check(old.LoadLayout(docked), "legacy reader");
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    const auto free = old.Draw(ui, {.size = ui.Size()}, [](std::string_view) {});
+    ui.EndFrame();
+    ui.BeginFrame({800, 600}, 1.f / 60);
+    ui.OpenModal("Dialog");
+    Check(ui.BeginModal("Dialog"), "open image modal");
+    const auto modal = ui.Image({35}, {50, 50});
+    ui.EndModal();
+    ui.EndFrame();
+    Check(ui.ImageContains(modal, modal.bounds.position), "modal blocked its own image");
+    Check(free.size.x() >= 800 && free.size.y() > 400, "legacy centre occupied");
+}
+
 void TestDockSpace()
 {
     Scene scene;
@@ -593,6 +688,7 @@ int main()
         TestInput();
         TestMarkdownFeatures();
         TestWindowLayers();
+        TestCenter();
         TestDockSpace();
         TestWrappedText();
         TestRouting();
