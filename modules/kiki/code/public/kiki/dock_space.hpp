@@ -50,6 +50,7 @@ private:
     {
         size_t index;
         Vec2f start;
+        std::uint64_t owner;
     };
     static constexpr std::array<float, 3> defaults{.2f, .24f, .24f};
     std::array<float, 3> fractions = defaults;

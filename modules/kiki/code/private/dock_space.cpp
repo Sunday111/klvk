@@ -31,7 +31,8 @@ void Divider(Context& ui, std::string_view name, Dock side, Rect bar, float& rat
     if (ui.Held(id) || ui.Released(id))
     {
         auto axis = side == Dock::Bottom ? 1u : 0u;
-        float fraction = (ui.MousePosition()[axis] - area.position[axis]) / std::max(area.size[axis], 1.f);
+        const auto pointer = ui.Released(id) ? ui.MouseReleasePosition(ButtonId::Left).value() : ui.MousePosition();
+        float fraction = (pointer[axis] - area.position[axis]) / std::max(area.size[axis], 1.f);
         ratio = std::clamp(side == Dock::Left ? fraction : 1 - fraction, .13f, .39f);
         changed = true;
     }
@@ -224,7 +225,14 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         } close{ui};
         draw(name);
     };
-    bool dropped = false;
+    // Finish the previous drag even when another press arrived before this draw.
+    if (drag && !ui.Held(drag->owner) && !ui.Released(drag->owner)) drag.reset();
+    std::optional<Drag> dropped;
+    if (ui.MouseClicked(ButtonId::Left))
+    {
+        if (ui.MouseDown(ButtonId::Left) && ui.MouseReleasePosition(ButtonId::Left)) dropped = drag;
+        drag.reset();
+    }
     auto tab = [&](size_t i, bool active)
     {
         auto& name = panels[i].name;
@@ -233,8 +241,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
         if (active) theme.Set(style::Field, ui.Get(style::Accent));
         auto local = ui.WithStyle(theme);
         bool click = ui.Button(name);
-        if (ui.Pressed(id)) drag = Drag{.index = i, .start = ui.MousePosition()};
-        if (drag && drag->index == i && ui.Released(id)) dropped = true;
+        if (ui.Pressed(id)) drag = Drag{.index = i, .start = ui.MousePressPosition(ButtonId::Left), .owner = id};
         return click;
     };
     for (auto side : docks)
@@ -250,6 +257,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
              .fixed = true,
              .title = false,
              .save = false});
+        const auto previous = selected[slot];
         bool first = true;
         for (size_t i = 0; i < panels.size(); ++i)
         {
@@ -262,6 +270,7 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             }
             first = false;
         }
+        if (selected[slot] != previous) ui.DiscardPanelPress();
         contents(panels[selected[slot]].name);
     }
     for (size_t i = 0; i < panels.size(); ++i)
@@ -295,11 +304,17 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             changed = true;
         }
     }
-    if (ui.KeyPressed(Key::Escape)) drag.reset();
-    if (drag)
+    if (!ui.MouseDown(ButtonId::Left) && ui.MouseReleasePosition(ButtonId::Left)) dropped = drag;
+    if (ui.HasModal() || ui.KeyPressed(Key::Escape))
     {
-        auto mouse = ui.MousePosition();
-        auto delta = mouse - drag->start;
+        drag.reset();
+        dropped.reset();
+    }
+    if (!ui.MouseDown(ButtonId::Left)) drag.reset();
+    if (const auto gesture = dropped ? dropped : drag)
+    {
+        auto mouse = dropped ? ui.MouseReleasePosition(ButtonId::Left).value() : ui.MousePosition();
+        auto delta = mouse - gesture->start;
         if (std::abs(delta.x()) + std::abs(delta.y()) > 8 * ui.Scale())
         {
             Dock target = Dock::Floating;
@@ -329,21 +344,20 @@ Rect DockSpace::Draw(Context& ui, Rect area, const std::function<void(std::strin
             ui.Overlay(std::string("Dock   /   ") + names[Index(target)]);
             if (dropped)
             {
-                auto& panel = panels[drag->index];
+                auto& panel = panels[gesture->index];
                 panel.side = target;
                 if (target != Dock::Floating)
                 {
-                    selected[Index(target)] = drag->index;
+                    selected[Index(target)] = gesture->index;
                 }
                 else
                 {
                     panel.floating.position = mouse;
                     panel.place = true;
                 }
-                changed = true;
+                pending = true;
             }
         }
-        if (!ui.MouseDown(ButtonId::Left)) drag.reset();
     }
     if (changed && !ui.MouseDown(ButtonId::Left))
     {

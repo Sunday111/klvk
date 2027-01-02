@@ -10,6 +10,7 @@
 #include <kiki/tree.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,7 +24,7 @@ struct EditEvent;
 struct ImageRegion
 {
     Rect bounds{}, clip{};
-    uint64_t window{};
+    uint64_t window{}, scope{};
 };
 struct WindowOptions
 {
@@ -52,6 +53,8 @@ class Context
 {
     friend class Tree;
     friend class TextArea;
+    friend class DockSpace;
+    void DiscardPanelPress();
     [[nodiscard]] std::span<const detail::EditEvent> EditEvents() const;
     [[nodiscard]] bool WasFocused(uint64_t id) const;
     [[nodiscard]] Vec2f PressPosition() const;
@@ -204,7 +207,9 @@ public:
     void NextColumn();
     void EndTable();
     [[nodiscard]] Vec2f MousePressPosition(ButtonId) const;
+    [[nodiscard]] std::optional<Vec2f> MouseReleasePosition(ButtonId) const;
     // Query after drawing all windows so a newly opened panel blocks the image immediately.
+    [[nodiscard]] bool ImagePressed(const ImageRegion&, ButtonId button = ButtonId::Left) const;
     [[nodiscard]] bool ImageContains(const ImageRegion&, Vec2f point) const;
     ImageRegion Image(TextureId, Vec2f, Vec2f = {0, 0}, Vec2f = {1, 1});
     [[nodiscard]] bool Hovered() const;

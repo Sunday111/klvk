@@ -49,6 +49,34 @@ struct Scene
     }
 };
 
+void TestRelease()
+{
+    Scene scene;
+    auto& ui = scene.ui;
+    auto frame = [&]
+    {
+        ui.BeginFrame({800, 600}, 1.f / 60);
+        ui.BeginWindow("Base", {.position = {-15, 0}, .size = {600, 400}, .fixed = true, .title = false});
+        bool clicked = ui.Interact(ui.Id("button"), {.position = {50, 50}, .size = {300, 100}});
+        ui.EndWindow();
+        ui.BeginWindow("Cover", {.position = {200, 20}, .size = {200, 200}});
+        ui.EndWindow();
+        ui.EndFrame();
+        return clicked;
+    };
+    frame();
+    for (bool covered : {false, true})
+    {
+        ui.Move({100, 100});
+        ui.Mouse(ButtonId::Left, true);
+        frame();
+        ui.Move(covered ? Vec2f{250, 100} : Vec2f{100, 100});
+        ui.Mouse(ButtonId::Left, false);
+        ui.Move(covered ? Vec2f{100, 100} : Vec2f{250, 100});
+        Check(frame() != covered, "later movement changed release ownership");
+    }
+}
+
 void TestCenter()
 {
     Scene scene;
@@ -73,7 +101,7 @@ void TestCenter()
             });
         if (cover)
         {
-            ui.BeginWindow("Cover", {.position = image.bounds.position, .size = {120, 130}, .autosize = true});
+            ui.BeginWindow("Cover", {.position = image.bounds.position, .size = {120, 130}});
             ui.EndWindow();
         }
         return ui.EndFrame();
@@ -89,10 +117,9 @@ void TestCenter()
         Check(tab != draws.rend(), "missing tab");
         ui.Move(tab->bounds.position + Vec2f{2, 2});
         ui.Mouse(ButtonId::Left, true);
-        frame();
         ui.Move(point);
-        frame();
         ui.Mouse(ButtonId::Left, false);
+        ui.Move({5, 5});
         frame();
         draws = frame();
     };
@@ -111,21 +138,101 @@ void TestCenter()
     ui.Mouse(ButtonId::Left, true);
     frame();
     Check(ui.IsActive() && !ui.ImageContains(image, grip), "resize grip passed click to image");
+    const auto old_size = image.bounds.size;
+    ui.Mouse(ButtonId::Left, false);
+    ui.Move({5, 5});
+    frame();
+    Check(image.bounds.size == old_size, "post-release movement resized floating window");
+    ui.Move(grip);
+    ui.Mouse(ButtonId::Left, true);
+    ui.Move(grip - Vec2f{20, 20});
+    ui.Mouse(ButtonId::Left, false);
+    ui.Move({5, 5});
+    frame();
+    Check(image.bounds.size == old_size - Vec2f{20, 20}, "lost resize between frames");
+    ui.Move(grip - Vec2f{20, 20});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Move(grip);
     ui.Mouse(ButtonId::Left, false);
     frame();
+    Check(image.bounds.size == old_size && !ui.ImagePressed(image), "resize leaked through to image");
     ui.Move(point);
     ui.Mouse(ButtonId::Right, true);
     ui.Move({5, 5});
     frame();
-    Check(ui.ImageContains(image, ui.MousePressPosition(ButtonId::Right)), "floating image missed press");
+    Check(ui.ImagePressed(image, ButtonId::Right), "floating image missed press");
     ui.Mouse(ButtonId::Right, false);
+    ui.Move({25, 25});
     frame(true);
+    Check(ui.MouseReleasePosition(ButtonId::Right) == Vec2f{5, 5}, "lost release before subsequent motion");
     Check(!ui.ImageContains(image, point), "covered image took input");
+    ui.OpenModal("Blocked");
+    ui.Move(point + Vec2f{140, 0});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    ui.CloseModal();
+    frame(true);
+    Check(!ui.ImageContains(image, point), "blocked press raised a floating image");
+    ui.Move(point);
+    ui.Mouse(ButtonId::Right, true);
     draws = frame();
+    Check(!ui.ImagePressed(image, ButtonId::Right), "covered press reached newly exposed image");
+    ui.Mouse(ButtonId::Right, false);
+    frame();
+    draws = frame();
+    Check(!ui.MouseReleasePosition(ButtonId::Right), "stale release position");
     Check(ui.ImageContains(image, point), "exposed image rejected input");
     drag({400, 15});
     Check(space.SaveLayout().contains("\"View\" Center 1") && unused.size == Vec2f{}, "redock at centre");
     const auto docked = space.SaveLayout();
+    ui.Move({15, 15});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    ui.OpenModal("Modal");
+    ui.Move({300, 140});
+    ui.Mouse(ButtonId::Left, false);
+    ui.CloseModal();
+    frame();
+    Check(space.SaveLayout() == docked, "cancelled drag docked after modal dismissal");
+    ui.OpenModal("Modal");
+    ui.Move({15, 15});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Move({300, 140});
+    ui.Mouse(ButtonId::Left, false);
+    ui.CloseModal();
+    frame();
+    Check(space.SaveLayout() == docked, "modal leaked a tab drag");
+    ui.OpenModal("Modal");
+    ui.Move({100, 130});
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    ui.CloseModal();
+    frame();
+    Check(!ui.ImagePressed(image), "closing a modal leaked a click");
+    ui.Mouse(ButtonId::Left, true);
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(ui.ImagePressed(image), "visible image missed a click");
+    ui.Move({300, 140});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    ui.Mouse(ButtonId::Left, false);
+    ui.Move({15, 15});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    (void)space.TakeLayoutChange();
+    Check(space.SaveLayout() == docked && ui.IsActive(), "preceding release dropped a newly pressed tab");
+    ui.Move({300, 140});
+    ui.Mouse(ButtonId::Left, false);
+    ui.Move({200, 160});
+    ui.Mouse(ButtonId::Left, true);
+    frame();
+    Check(space.SaveLayout().contains("\"View\" Float"), "new press lost previous tab drop");
+    Check(space.TakeLayoutChange(), "new press delayed previous drop notification");
+    ui.LoseFocus();
+    ui.Mouse(ButtonId::Left, false);
+    frame();
+    Check(!ui.MouseReleasePosition(ButtonId::Left), "focus loss left a stale release");
     space.Reset();
     Check(space.LoadLayout(docked) && space.SaveLayout() == docked, "centre layout round trip");
     kiki::DockSpace old("legacy");
@@ -688,6 +795,7 @@ int main()
         TestInput();
         TestMarkdownFeatures();
         TestWindowLayers();
+        TestRelease();
         TestCenter();
         TestDockSpace();
         TestWrappedText();
