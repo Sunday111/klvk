@@ -88,11 +88,31 @@ Swapchain::Swapchain(
     edt::Vec2<u32> framebuffer_size,
     vk::ImageUsageFlags additional_image_usage,
     SwapchainPresentMode present_mode)
-    : context_(&context),
+    : Swapchain(context, context.GetSurface(), framebuffer_size, additional_image_usage, present_mode)
+{
+}
+
+Swapchain::Swapchain(
+    DeviceContext& context,
+    vk::SurfaceKHR surface,
+    edt::Vec2<u32> framebuffer_size,
+    vk::ImageUsageFlags additional_image_usage,
+    SwapchainPresentMode present_mode)
+    : surface_(surface),
+      context_(&context),
       additional_image_usage_(additional_image_usage),
       present_mode_(present_mode)
 {
-    Create(framebuffer_size, nullptr);
+    try
+    {
+        Create(framebuffer_size, nullptr);
+    }
+    catch (...)
+    {
+        // Raw depth allocations outlive the vector entries if construction fails.
+        DestroyImageViews();
+        throw;
+    }
 }
 
 Swapchain::~Swapchain()
@@ -111,7 +131,7 @@ void Swapchain::Recreate(edt::Vec2<u32> framebuffer_size)
 void Swapchain::Create(edt::Vec2<u32> framebuffer_size, vk::SwapchainKHR old_swapchain)
 {
     vk::PhysicalDevice physical_device = context_->GetPhysicalDevice();
-    vk::SurfaceKHR surface = context_->GetSurface();
+    vk::SurfaceKHR surface = surface_;
 
     const vk::SurfaceCapabilitiesKHR capabilities = physical_device.getSurfaceCapabilitiesKHR(surface);
 

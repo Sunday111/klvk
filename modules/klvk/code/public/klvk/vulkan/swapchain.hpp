@@ -23,6 +23,12 @@ public:
         edt::Vec2<u32> framebuffer_size,
         vk::ImageUsageFlags additional_image_usage = {},
         SwapchainPresentMode present_mode = SwapchainPresentMode::PreferLowLatency);
+    Swapchain(
+        DeviceContext& context,
+        vk::SurfaceKHR surface,
+        edt::Vec2<u32> framebuffer_size,
+        vk::ImageUsageFlags additional_image_usage = {},
+        SwapchainPresentMode present_mode = SwapchainPresentMode::PreferLowLatency);
     Swapchain(const Swapchain&) = delete;
     Swapchain(Swapchain&&) = delete;
     ~Swapchain() override;
@@ -46,6 +52,7 @@ private:
     void Create(edt::Vec2<u32> framebuffer_size, vk::SwapchainKHR old_swapchain);
     void DestroyImageViews();
 
+    vk::SurfaceKHR surface_;
     DeviceContext* context_ = nullptr;
     vk::ImageUsageFlags additional_image_usage_{};
     SwapchainPresentMode present_mode_ = SwapchainPresentMode::PreferLowLatency;

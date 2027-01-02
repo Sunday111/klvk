@@ -20,6 +20,36 @@ Override only the stages an application needs and call the corresponding base im
 Help and validation run before graphics initialization. A derived `Run` can customize startup, but most applications
 only override `Initialize` and `Tick`.
 
+## Multiple native windows
+
+For an interactive application that displays Kiki panels and shared render targets, call
+`OpenWindow("Preview", {640, 360})` after base initialisation or in `BetweenFrames()`. Check
+`CanOpenWindows()` first. Offscreen and hidden runs, input recording, replay and capture
+use the single-window path. Creation returns a reference owned by the application and
+throws on failure. Existing windows remain usable.
+
+The first successful open selects multi-window presentation for the rest of the run.
+Use `BetweenFrames()` to check each secondary's `ShouldClose()` and either call
+`CancelClose()` or pass it to `CloseWindow()`. Discard references and event subscriptions
+before closing a window. The primary still controls application exit.
+
+In `BeforeSwapchainRender()`, gather layout and input from each drawable window, update
+the shared model once, then render any shared textures. Use `window.GetUi()` for that
+window's Kiki context, `ui.Size()` for its current framebuffer extent and
+`window.GetEventManager()` to subscribe to events from that window only. Application
+accessors still refer to the primary. A single `GetUiRenderer()` owns texture IDs for
+all windows. Keep registrations alive until every view has finished with the image.
+
+When a window is minimised or has zero area, `Drawable()` is false. Skip its UI and
+skip shared rendering if all windows are unavailable. Continue the shared update.
+Temporary swapchain unavailability skips presentation while keeping input live.
+Wayland builds link the system Wayland client library. A compositor that stops
+issuing surface frame callbacks for 250 ms marks that view idle until the next callback.
+This also covers obscured surfaces when the compositor pauses them. Vulkan waits for
+the device during swapchain replacement or window destruction to retire resources safely.
+Timers and `Tick()` run once per loop. In this mode `Tick()` has no active display
+pass. klvk composites the Kiki draw lists in `PostTick()`.
+
 ## Application arguments
 
 Register application options with a function that takes a `clip::Command&`. klvk adds its own namespace

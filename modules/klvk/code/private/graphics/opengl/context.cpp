@@ -214,6 +214,7 @@ rhi::FormatSupport FormatProperties(GLenum format)
 struct Context::State
 {
     GLFWwindow* window{};
+    GLFWwindow* producer{};
     std::unique_ptr<Egl> egl;
     GLuint framebuffer{}, color{}, depth{};
     Size size{};
@@ -300,6 +301,24 @@ Context::Context(
     Disable(GL_DITHER);
 }
 
+Context::Context(Window& secondary) : state_(std::make_unique<State>())
+{
+    state_->producer = glfwGetCurrentContext();
+    state_->window = GlfwState::Handle(secondary);
+    glfwMakeContextCurrent(state_->window);
+    if (glfwGetCurrentContext() != state_->window)
+    {
+        glfwMakeContextCurrent(state_->producer);
+        throw std::runtime_error("Cannot activate secondary OpenGL context");
+    }
+    glfwSwapInterval(0);
+    glfwMakeContextCurrent(state_->producer);
+    // Validate the initial target while the caller can still abandon the new window.
+    const auto size = secondary.GetFramebufferSize();
+    if (!size.Min()) throw std::runtime_error("Secondary OpenGL window has no framebuffer");
+    state_->Resize(size);
+}
+
 Context::~Context() = default;
 
 void Context::BeginFrame(Size size, edt::Vec4f clear_color)
@@ -332,10 +351,29 @@ void Context::EndFrame()
         Flush();
         return;
     }
+    // All draws use the producer's VAOs and framebuffers. Only the colour
+    // texture crosses contexts, with a GPU wait in each direction.
+    auto source = state_->framebuffer;
+    if (state_->producer)
+    {
+        auto ready = FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        Flush();
+        glfwMakeContextCurrent(state_->window);
+        if (glfwGetCurrentContext() != state_->window)
+        {
+            glfwMakeContextCurrent(state_->producer);
+            DeleteSync(ready);
+            throw std::runtime_error("Lost secondary OpenGL context");
+        }
+        WaitSync(ready, 0, GL_TIMEOUT_IGNORED);
+        DeleteSync(ready);
+        CreateFramebuffers(1, &source);
+        NamedFramebufferTexture(source, GL_COLOR_ATTACHMENT0, state_->color, 0);
+    }
     Disable(GL_SCISSOR_TEST);
     const auto size = state_->size.Cast<GLint>();
     BlitNamedFramebuffer(
-        state_->framebuffer,
+        source,
         0,
         0,
         0,
@@ -347,7 +385,20 @@ void Context::EndFrame()
         size.y(),
         GL_COLOR_BUFFER_BIT,
         GL_NEAREST);
-    glfwSwapBuffers(state_->window);
+    if (state_->producer)
+    {
+        DeleteFramebuffers(1, &source);
+        auto read = FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        Flush();
+        glfwSwapBuffers(state_->window);
+        glfwMakeContextCurrent(state_->producer);
+        WaitSync(read, 0, GL_TIMEOUT_IGNORED);
+        DeleteSync(read);
+    }
+    else
+    {
+        glfwSwapBuffers(state_->window);
+    }
 }
 
 void ReadRgba(u32 framebuffer, edt::Vec2<u32> size, std::span<std::byte> result)

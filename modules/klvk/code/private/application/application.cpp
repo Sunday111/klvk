@@ -15,6 +15,7 @@
 #include "diagnostics/diagnostic_window.hpp"
 #include "diagnostics/replay/input_recorder.hpp"
 #include "edt/functional/on_scope_leave.hpp"
+#include "native_windows.hpp"
 #if KLVK_ENABLE_OPENGL
 #include "graphics/opengl/context.hpp"
 #endif
@@ -261,6 +262,7 @@ struct Application::State
     kiki::Context ui_;
     std::optional<std::filesystem::path> layout_path_;
     TimerManager timer_manager_;
+    std::unique_ptr<NativeWindows> windows_;
 
     State()
     {
@@ -447,6 +449,7 @@ void Application::InitializeBackend(rhi::Backend backend, bool hidden, bool hard
                 : vk::ImageUsageFlags{};
         auto swapchain = std::make_unique<Swapchain>(
             *state_->device_context_,
+            state_->device_context_->GetSurface(),
             state_->window_->GetFramebufferSize(),
             diagnostic_usage,
             state_->present_mode_);
@@ -770,7 +773,7 @@ void Application::BeginUi(edt::Vec2<u32> size)
 
     // Recorder finalisation must also progress when an embedded tab is hidden.
     if (state_->perf_recorder_) state_->perf_recorder_->Update();
-    state_->ui_.BeginFrame(size.Cast<float>(), GetLastFrameDurationSeconds());
+    if (state_->window_->Drawable()) state_->ui_.BeginFrame(size.Cast<float>(), GetLastFrameDurationSeconds());
 }
 
 void Application::PrepareTargets()
@@ -826,8 +829,64 @@ void Application::SetTargetOwner(const rhi::Graphics* owner, const void* overlay
     state_->target_owner = owner;
 }
 
+bool Application::CanOpenWindows() const noexcept
+{
+    if (!state_->ui_renderer_ || state_->input_record_path_ || state_->offscreen_ || state_->replaying_) return false;
+    const auto& run = state_->run_config_;
+    return !run ||
+           (run->presentation == Presentation::Visible && run->captures.empty() && !run->video && !run->checkpoints);
+}
+
+Window& Application::OpenWindow(std::string_view title, edt::Vec2<u32> size)
+{
+    if (state_->frame_active_ || !CanOpenWindows())
+    {
+        throw std::logic_error("Window creation requires an interactive frame boundary");
+    }
+    if (state_->windows_) return state_->windows_->Open(title, size);
+    auto windows = std::make_unique<NativeWindows>(*this);
+#if KLVK_ENABLE_VULKAN
+    if (state_->device_context_)
+    {
+        state_->device_context_->WaitIdle();
+        windows->Attach(*state_->swapchain_);
+    }
+#endif
+#if KLVK_ENABLE_OPENGL
+    if (state_->gl_) windows->Attach(*state_->gl_);
+#endif
+    auto& window = windows->Open(title, size);
+    state_->windows_ = std::move(windows);
+    return window;
+}
+
+void Application::CloseWindow(Window& window)
+{
+    if (state_->frame_active_ || !state_->windows_) throw std::logic_error("Close secondary windows between frames");
+    state_->windows_->Close(window);
+}
+
 void Application::PreTick()
 {
+    if (state_->windows_)
+    {
+        auto& frame = state_->CurrentFrame();
+#if KLVK_ENABLE_VULKAN
+        if (state_->device_context_)
+        {
+            const auto device = state_->device_context_->GetDevice();
+            VulkanCheck(device.waitForFences(frame.in_flight.get(), true, std::numeric_limits<u64>::max()));
+            device.resetCommandPool(frame.command_pool.get());
+            frame.command_buffer.begin(
+                vk::CommandBufferBeginInfo{}.setFlags(vk::CommandBufferUsageFlagBits::eOneTimeSubmit));
+        }
+#endif
+        frame.Complete();
+        BeginUi(state_->windows_->Begin());
+        PrepareTargets();
+        return;
+    }
+
     // Recreate the swapchain when the window size changes. Cannot rely on
     // vk::Result::eErrorOutOfDateKHR alone: on Wayland the compositor silently
     // stretches the presented image instead of invalidating the swapchain.
@@ -1026,7 +1085,7 @@ void Application::PostTick()
     }
     const bool capture_without_ui = state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(false);
 
-    if (state_->diagnostic_window_ && !state_->embedded_diagnostics_)
+    if (state_->window_->Drawable() && state_->diagnostic_window_ && !state_->embedded_diagnostics_)
     {
         state_->diagnostic_window_->Draw(state_->ui_, state_->replaying_);
     }
@@ -1035,28 +1094,41 @@ void Application::PostTick()
         state_->ui_.Overlay("REPLAY - Esc to stop");
     }
 
-    const auto& drawings = state_->ui_.EndFrame();
-#if KLVK_ENABLE_OPENGL
-    if (state_->gl_)
+    if (state_->windows_)
     {
-        // A resize during Tick takes effect at the next BeginFrame.
-        const auto size = state_->frame_size_;
-        if (capture_without_ui) state_->diagnostic_runner_->RecordRgba(false, size, state_->gl_->Readback());
         state_->display_overlay = true;
-        state_->ui_renderer_->Upload(drawings);
-        state_->ui_renderer_->Render();
+        state_->windows_->Present(state_->clear_color_);
         state_->display_overlay = false;
-        if (state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(true))
-        {
-            state_->diagnostic_runner_->RecordRgba(true, size, state_->gl_->Readback());
-        }
-        state_->gl_->EndFrame();
+#if KLVK_ENABLE_VULKAN
+        if (state_->device_context_) state_->windows_->Submit(state_->CurrentFrame().in_flight.get());
+#endif
         state_->frame_active_ = false;
     }
+    else
+    {
+        const auto& drawings = state_->ui_.EndFrame();
+#if KLVK_ENABLE_OPENGL
+        if (state_->gl_)
+        {
+            // A resize during Tick takes effect at the next BeginFrame.
+            const auto size = state_->frame_size_;
+            if (capture_without_ui) state_->diagnostic_runner_->RecordRgba(false, size, state_->gl_->Readback());
+            state_->display_overlay = true;
+            state_->ui_renderer_->Upload(drawings);
+            state_->ui_renderer_->Render();
+            state_->display_overlay = false;
+            if (state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(true))
+            {
+                state_->diagnostic_runner_->RecordRgba(true, size, state_->gl_->Readback());
+            }
+            state_->gl_->EndFrame();
+            state_->frame_active_ = false;
+        }
 #endif
 #if KLVK_ENABLE_VULKAN
-    if (state_->device_context_) SubmitVulkan(drawings, capture_without_ui);
+        if (state_->device_context_) SubmitVulkan(drawings, capture_without_ui);
 #endif
+    }
     ++state_->completed_frames_;
     state_->frame_index_ = (state_->frame_index_ + 1) % kFramesInFlight;
     // Events arrive during PollEvents and are first observable by the tick that
@@ -1200,6 +1272,7 @@ void Application::MainLoop()
 {
     while (!WantsToClose())
     {
+        BetweenFrames();
         state_->RegisterFrameStartTime();
         PreTick();
         if (!state_->frame_active_ && WantsToClose()) break;

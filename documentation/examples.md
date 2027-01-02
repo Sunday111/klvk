@@ -75,3 +75,19 @@ or other file under `content/`. No CMake regeneration is needed for content-only
 
 For automated rendering coverage, use the repository's [diagnostic smoke suite](../diagnostics/smoke/readme.md). Its
 suite definition intentionally excludes examples whose output is not deterministic.
+
+## Native window exercise
+
+Run `yae run -p verlet klvk_multi_window_example -- --klvk run --api vulkan` from a
+workspace with Verlet. Repeat with `--api opengl`. This opt-in example needs a window
+manager. See [multiple native windows](application.md#multiple-native-windows).
+
+1. All three windows show one changing colour and frame number. Click **Count** in
+   one window. Only its counter should change. Resize during playback and compare
+   the framebuffer sizes and scales printed every 30 updates with the display.
+2. Minimise the primary, then all three. The log should keep advancing with idle
+   windows. Restore a secondary first and check it shows the current animation.
+3. Restore all windows. Close one secondary and press **Reopen** in a survivor.
+   Repeat with the other secondary. Close the primary while both are open.
+4. Check the graphics validation output. The example exercises a rejected window
+   request during startup and checks the update and timer counts on every frame.
