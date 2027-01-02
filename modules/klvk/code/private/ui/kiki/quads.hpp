@@ -15,7 +15,9 @@ enum class Mode : u32  // NOLINT(performance-enum-size): matches the GPU vertex 
     Solid,
     Glyph,
     Grayscale,
-    Color
+    Color,
+    WideGrayscale,
+    WideColor
 };
 
 struct Quad

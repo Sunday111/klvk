@@ -43,6 +43,8 @@ struct UiSampler
     Address horizontal = Address::ClampToEdge;
     Address vertical = Address::ClampToEdge;
     Border border = Border::OpaqueBlack;
+    // Use four taps with linear minification to preserve detail down to half size per axis.
+    bool wide_minification = false;
 };
 
 class RegisteredUiTexture

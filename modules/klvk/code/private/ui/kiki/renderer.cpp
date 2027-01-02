@@ -389,7 +389,9 @@ kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSam
     ErrorHandling::Ensure(rhi::NativeTexture::Initialized(texture), "UI texture must be initialized before use");
     Image image{};
     image.texture = rhi::NativeTexture::KeepAlive(texture);
-    image.mode = channels == TextureChannels::Red ? Mode::Grayscale : Mode::Color;
+    const bool wide = sampler.wide_minification && sampler.minification == UiSampler::Filter::Linear;
+    image.mode = channels == TextureChannels::Red ? (wide ? Mode::WideGrayscale : Mode::Grayscale)
+                                                  : (wide ? Mode::WideColor : Mode::Color);
 #if KLVK_ENABLE_OPENGL
     if (state_->gl_quads)
     {
@@ -417,6 +419,8 @@ kiki::TextureId KikiRenderer::RegisterTexture(const rhi::Texture& texture, UiSam
                 .setMagFilter(filters[static_cast<size_t>(sampler.magnification)])
                 .setMinFilter(filters[static_cast<size_t>(sampler.minification)])
                 .setMipmapMode(vk::SamplerMipmapMode::eNearest)
+                // Let wide taps use the min filter without selecting a higher mip level.
+                .setMaxLod(wide ? 0.25f : 0.f)
                 .setAddressModeU(addresses[static_cast<size_t>(sampler.horizontal)])
                 .setAddressModeV(addresses[static_cast<size_t>(sampler.vertical)])
                 .setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
