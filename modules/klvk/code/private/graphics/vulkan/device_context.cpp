@@ -395,6 +395,11 @@ void DeviceContext::CreateDevice()
             .setFillModeNonSolid(IsFillModeNonSolidEnabled()));
     auto features11 = vk::PhysicalDeviceVulkan11Features{}.setShaderDrawParameters(true);
     auto features13 = vk::PhysicalDeviceVulkan13Features{}.setSynchronization2(true).setDynamicRendering(true);
+    // Slang emits DemoteToHelperInvocation for fragment shader discard.
+    const auto supported =
+        physical_device_.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features>();
+    features13.setShaderDemoteToHelperInvocation(
+        supported.get<vk::PhysicalDeviceVulkan13Features>().shaderDemoteToHelperInvocation);
 
     std::vector<const char*> extensions;
     if (presentation_enabled_) extensions.push_back(vk::KHRSwapchainExtensionName);
