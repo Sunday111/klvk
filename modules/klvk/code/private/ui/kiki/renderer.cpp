@@ -246,8 +246,10 @@ struct KikiRenderer::State
 #endif
 #if KLVK_ENABLE_VULKAN
     PipelineLayout layout;
-    vk::UniquePipeline pipeline;
-    std::array<GpuBuffer, Application::kFramesInFlight> buffers;
+    vk::UniquePipeline pipeline, target_pipeline;
+    std::vector<GpuBuffer> buffers;
+    size_t upload{};
+    size_t next_upload{};
 #endif
     std::vector<Quad> quads;
     std::vector<Batch> batches;
@@ -255,6 +257,9 @@ struct KikiRenderer::State
     std::unordered_map<u64, Image> images;
     std::array<std::vector<Image>, Application::kFramesInFlight> retired;
     size_t last_slot = 0;
+    std::shared_ptr<const void> target;
+    bool prepared{};
+    u64 frame = ~u64{};
     Vec2f extent{};
     ScissorRect full_scissor{};
 
@@ -274,21 +279,22 @@ struct KikiRenderer::State
         const std::array layouts{ForSize(16.f).descriptors.GetLayoutView()};
         const vk::PushConstantRange push{vk::ShaderStageFlagBits::eVertex, 0, sizeof(Vec2f)};
         layout = PipelineLayout{app.Vulkan().GetDeviceContext(), layouts, std::span{&push, 1}};
-        pipeline = GraphicsPipelineBuilder(app)
-                       .Layout(layout)
-                       .VertexShaderFile(path / "quad.vert.slang")
-                       .FragmentShaderFile(path / "quad.frag.slang")
-                       .Topology(vk::PrimitiveTopology::eTriangleStrip)
-                       .VertexBinding(0, sizeof(Quad), vk::VertexInputRate::eInstance)
-                       .VertexAttribute(0, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, origin))
-                       .VertexAttribute(1, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, horizontal))
-                       .VertexAttribute(2, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, vertical))
-                       .VertexAttribute(3, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, uv_min))
-                       .VertexAttribute(4, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, uv_max))
-                       .VertexAttribute(5, 0, vk::Format::eR8G8B8A8Unorm, offsetof(Quad, color))
-                       .VertexAttribute(6, 0, vk::Format::eR32Uint, offsetof(Quad, mode))
-                       .AlphaBlend()
-                       .Build();
+        auto builder = GraphicsPipelineBuilder(app);
+        builder.Layout(layout)
+            .VertexShaderFile(path / "quad.vert.slang")
+            .FragmentShaderFile(path / "quad.frag.slang")
+            .Topology(vk::PrimitiveTopology::eTriangleStrip)
+            .VertexBinding(0, sizeof(Quad), vk::VertexInputRate::eInstance)
+            .VertexAttribute(0, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, origin))
+            .VertexAttribute(1, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, horizontal))
+            .VertexAttribute(2, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, vertical))
+            .VertexAttribute(3, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, uv_min))
+            .VertexAttribute(4, 0, vk::Format::eR32G32Sfloat, offsetof(Quad, uv_max))
+            .VertexAttribute(5, 0, vk::Format::eR8G8B8A8Unorm, offsetof(Quad, color))
+            .VertexAttribute(6, 0, vk::Format::eR32Uint, offsetof(Quad, mode))
+            .AlphaBlend();
+        pipeline = builder.Build();
+        target_pipeline = builder.ColorFormat(vk::Format::eR8G8B8A8Unorm).Build();
 #endif
     }
 
@@ -359,6 +365,7 @@ struct KikiRenderer::State
         {
             auto image = images.find(command.texture.value);
             if (image == images.end()) return;
+            if (target && target == image->second.texture) throw std::logic_error("Kiki render target feedback");
             descriptor = image->second.binding;
             quad.mode = image->second.mode;
         }
@@ -434,23 +441,44 @@ void KikiRenderer::UnregisterTexture(kiki::TextureId id)
 
 size_t KikiRenderer::GetQuadCount() const noexcept
 {
-    return state_->quads.size();
+    return state_->prepared ? state_->quads.size() : 0;
 }
 
 size_t KikiRenderer::GetDrawCallCount() const noexcept
 {
-    return state_->batches.size();
+    return state_->prepared ? state_->batches.size() : 0;
 }
 
 void KikiRenderer::Upload(const kiki::DrawList& commands)
 {
+    state_->prepared = false;
+    state_->app.CheckDisplayUpload();
+    Prepare(commands, state_->app.GetUi().Size(), nullptr);
+}
+void KikiRenderer::UploadTarget(const kiki::DrawList& commands, const rhi::Texture& destination)
+{
+    state_->prepared = false;
+    state_->app.CheckTargetAccess();
+    if (rhi::NativeTexture::Owner(destination) != &state_->app) throw std::invalid_argument("Invalid Kiki target");
+    Prepare(commands, destination.Size().Cast<float>(), rhi::NativeTexture::KeepAlive(destination));
+}
+void KikiRenderer::Prepare(const kiki::DrawList& commands, Vec2f extent, std::shared_ptr<const void> target)
+{
     State& s = *state_;
+    s.target = std::move(target);
     const size_t slot = s.app.GetFrameInFlightIndex();
     s.last_slot = slot;
-    s.retired[slot].clear();
+    if (s.frame != s.app.GetFrameId())
+    {
+        s.frame = s.app.GetFrameId();
+        s.retired[slot].clear();
+#if KLVK_ENABLE_VULKAN
+        s.next_upload = slot;
+#endif
+    }
     s.quads.clear();
     s.batches.clear();
-    s.extent = s.app.GetUi().Size();
+    s.extent = extent;
     if (commands.empty() || s.extent.x() <= 0.f || s.extent.y() <= 0.f) return;
     s.full_scissor = Clip{.min = {}, .max = s.extent}.Scissor();
     for (const auto& command : commands) s.Build(command);
@@ -460,14 +488,19 @@ void KikiRenderer::Upload(const kiki::DrawList& commands)
     {
         for (auto& [size, atlas] : s.atlases) atlas.gl_atlas->Upload();
         s.gl_quads->Upload(s.quads, s.extent);
+        s.prepared = true;
         return;
     }
 #endif
 #if KLVK_ENABLE_VULKAN
     const auto command_buffer = s.app.Vulkan().GetCurrentCommandBuffer();
-    for (auto& [size, atlas] : s.atlases) atlas.vk_atlas->RecordPendingUploads(command_buffer, slot);
+
     auto bytes = std::as_bytes(std::span{s.quads});
-    auto& buffer = s.buffers[slot];
+    s.upload = s.next_upload;
+    s.next_upload += Application::kFramesInFlight;
+    for (auto& [size, atlas] : s.atlases) atlas.vk_atlas->RecordPendingUploads(command_buffer, s.upload);
+    if (s.upload >= s.buffers.size()) s.buffers.resize(s.upload + 1);
+    auto& buffer = s.buffers[s.upload];
     if (buffer.GetSize() < bytes.size())
     {
         const auto capacity = std::max<vk::DeviceSize>(buffer.GetSize() * 2, bytes.size());
@@ -478,26 +511,28 @@ void KikiRenderer::Upload(const kiki::DrawList& commands)
             GpuBufferHostAccess::SequentialWrite};
     }
     buffer.Write(bytes);
+    s.prepared = true;
 #endif
 }
 
 void KikiRenderer::Render()
 {
     const State& s = *state_;
-    if (s.batches.empty()) return;
+    if (!s.prepared || s.frame != s.app.GetFrameId()) return;
+    s.app.BeginOverlay(s.target.get());
 #if KLVK_ENABLE_OPENGL
     if (s.gl_quads)
     {
-        s.gl_quads->Render(s.batches, s.extent);
+        s.gl_quads->Render(s.batches, s.extent, s.target != nullptr);
         return;
     }
 #endif
 #if KLVK_ENABLE_VULKAN
     const auto command = s.app.Vulkan().GetCurrentCommandBuffer();
     const auto layout = s.layout.GetHandle();
-    const std::array buffers{s.buffers[s.last_slot].GetHandle()};
+    const std::array buffers{s.buffers[s.upload].GetHandle()};
     const std::array<vk::DeviceSize, 1> offsets{};
-    command.bindPipeline(vk::PipelineBindPoint::eGraphics, s.pipeline.get());
+    command.bindPipeline(vk::PipelineBindPoint::eGraphics, (s.target ? s.target_pipeline : s.pipeline).get());
     command.bindVertexBuffers(0, buffers, offsets);
     const Vec2f scale{2.f / s.extent.x(), 2.f / s.extent.y()};
     command.pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(scale), &scale);

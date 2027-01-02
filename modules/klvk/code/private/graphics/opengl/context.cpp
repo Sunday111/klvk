@@ -350,14 +350,12 @@ void Context::EndFrame()
     glfwSwapBuffers(state_->window);
 }
 
-std::vector<std::byte> Context::Readback()
+void ReadRgba(u32 framebuffer, edt::Vec2<u32> size, std::span<std::byte> result)
 {
-    const auto size = state_->size;
-    const size_t stride = size.x() * sizeof(u32);
-    std::vector<std::byte> result(stride * size.y());
+    if (result.size() != sizeof(u32) * size.x() * size.y()) throw std::invalid_argument("Invalid RGBA readback size");
     const auto old = Limit(GL_READ_FRAMEBUFFER_BINDING);
     const auto pack = Limit(GL_PIXEL_PACK_BUFFER_BINDING);
-    BindFramebuffer(GL_READ_FRAMEBUFFER, state_->framebuffer);
+    BindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
     BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     constexpr std::array<GLenum, 4> keys{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
     std::array<GLint, keys.size()> previous{};
@@ -377,6 +375,14 @@ std::vector<std::byte> Context::Readback()
     for (size_t i = 0; i < keys.size(); ++i) PixelStorei(keys[i], previous[i]);
     BindBuffer(GL_PIXEL_PACK_BUFFER, pack);
     BindFramebuffer(GL_READ_FRAMEBUFFER, old);
+}
+
+std::vector<std::byte> Context::Readback()
+{
+    const auto size = state_->size;
+    const size_t stride = size.x() * sizeof(u32);
+    std::vector<std::byte> result(stride * size.y());
+    ReadRgba(state_->framebuffer, size, result);
     for (size_t i = 0; i < size.y() / 2; ++i)
     {
         std::swap_ranges(

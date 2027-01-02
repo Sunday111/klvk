@@ -57,6 +57,13 @@ struct Application::State
         vk::UniqueFence in_flight;
 #endif
         std::vector<std::shared_ptr<void>> retained;
+        std::vector<std::function<void()>> callbacks;
+        void Complete()
+        {
+            for (auto& callback : callbacks) callback();
+            callbacks.clear();
+            retained.clear();
+        }
     };
 
     GlfwState glfw_;
@@ -82,6 +89,8 @@ struct Application::State
 
     edt::Vec4f clear_color_{};
     edt::Vec2<u32> frame_size_{};
+    const rhi::Graphics* target_owner{};
+    const void* overlay_target{};
     size_t frame_index_ = 0;
 #if KLVK_ENABLE_VULKAN
     u32 image_index_ = 0;
@@ -90,6 +99,8 @@ struct Application::State
     bool configured_ = false;
     bool generated_input_record_path_ = false;
     bool frame_active_ = false;
+    bool preparing_targets{};
+    bool display_overlay{}, overlay_drawn{};
     bool depth_buffer_enabled_ = false;
     bool stencil_buffer_enabled_ = false;
     bool offscreen_ = false;
@@ -280,6 +291,12 @@ void Application::RetainForFrame(std::shared_ptr<void> resource)
 {
     ErrorHandling::Ensure(state_->frame_active_, "Resource retention requires an active frame");
     state_->CurrentFrame().retained.emplace_back(std::move(resource));
+}
+
+void Application::AfterFrame(std::function<void()> completed)
+{
+    ErrorHandling::Ensure(state_->frame_active_, "Frame callback requires an active frame");
+    state_->CurrentFrame().callbacks.emplace_back(std::move(completed));
 }
 
 void Application::SetRenderingSettings(const rhi::RenderingSettings& settings)
@@ -626,6 +643,10 @@ void Application::RunImpl()
     if (state_->device_context_) state_->device_context_->WaitIdle();
     device_needs_emergency_wait = false;
 #endif
+    for (size_t i = 0; i < kFramesInFlight; ++i)
+    {
+        state_->frames_[(state_->frame_index_ + i) % kFramesInFlight].Complete();
+    }
     if (state_->diagnostic_runner_)
     {
         state_->diagnostic_runner_->ProcessAllCompleted();
@@ -752,6 +773,59 @@ void Application::BeginUi(edt::Vec2<u32> size)
     state_->ui_.BeginFrame(size.Cast<float>(), GetLastFrameDurationSeconds());
 }
 
+void Application::PrepareTargets()
+{
+    state_->preparing_targets = true;
+    BeforeSwapchainRender();
+    state_->preparing_targets = false;
+    if (state_->target_owner) throw std::logic_error("Unfinished target pass");
+}
+
+void Application::CheckTargetAccess() const
+{
+    if (!state_->preparing_targets || state_->target_owner)
+    {
+        throw std::logic_error("Target operation requires BeforeSwapchainRender outside a pass");
+    }
+}
+
+void Application::CheckDisplayUpload() const
+{
+    if (!state_->display_overlay) CheckTargetAccess();
+}
+
+void Application::BeginOverlay(const void* destination)
+{
+    if (destination)
+    {
+        if (state_->overlay_target != destination)
+        {
+            throw std::logic_error("Kiki requires a matching RGBA8 overlay pass");
+        }
+        state_->overlay_drawn = true;
+    }
+    else if (
+        !state_->display_overlay && (!state_->frame_active_ || state_->preparing_targets ||
+                                     state_->depth_buffer_enabled_ || state_->stencil_buffer_enabled_))
+    {
+        throw std::logic_error("Kiki requires a colour-only display pass");
+    }
+}
+void Application::CheckDrawAccess(const rhi::Graphics& graphics) const
+{
+    if (state_->overlay_drawn) throw std::logic_error("End the Kiki overlay before issuing more graphics draws");
+    if (state_->preparing_targets && state_->target_owner != &graphics)
+    {
+        throw std::logic_error("Draw through the graphics instance that began this target");
+    }
+}
+void Application::SetTargetOwner(const rhi::Graphics* owner, const void* overlay)
+{
+    state_->overlay_target = overlay;
+    state_->overlay_drawn = false;
+    state_->target_owner = owner;
+}
+
 void Application::PreTick()
 {
     // Recreate the swapchain when the window size changes. Cannot rely on
@@ -773,10 +847,10 @@ void Application::PreTick()
                 state_->glfw_.WaitEvents();
                 framebuffer_size = state_->window_->GetFramebufferSize();
             }
-            state_->CurrentFrame().retained.clear();
+            state_->CurrentFrame().Complete();
             state_->gl_->BeginFrame(framebuffer_size, state_->clear_color_);
             BeginUi(framebuffer_size);
-            BeforeSwapchainRender();
+            PrepareTargets();
             return;
         }
 #endif
@@ -800,7 +874,7 @@ void Application::PreTick()
         ErrorHandling::Ensure(false, "Timed out waiting for the frame fence");
     }
     VulkanCheck(wait_result);
-    frame.retained.clear();
+    frame.Complete();
     if (state_->diagnostic_runner_) state_->diagnostic_runner_->ProcessCompletedFrame(state_->frame_index_);
 
     // Acquire the next swapchain image. Offscreen images map one-to-one to
@@ -844,7 +918,7 @@ void Application::PreTick()
     frame.command_buffer.begin(begin_info);
     const auto extent = state_->render_target_->GetExtent();
     BeginUi({extent.width, extent.height});
-    BeforeSwapchainRender();
+    PrepareTargets();
 
     // undefined -> color attachment
     {
@@ -968,8 +1042,10 @@ void Application::PostTick()
         // A resize during Tick takes effect at the next BeginFrame.
         const auto size = state_->frame_size_;
         if (capture_without_ui) state_->diagnostic_runner_->RecordRgba(false, size, state_->gl_->Readback());
+        state_->display_overlay = true;
         state_->ui_renderer_->Upload(drawings);
         state_->ui_renderer_->Render();
+        state_->display_overlay = false;
         if (state_->diagnostic_runner_ && state_->diagnostic_runner_->NeedsReadback(true))
         {
             state_->diagnostic_runner_->RecordRgba(true, size, state_->gl_->Readback());
@@ -1007,6 +1083,7 @@ void Application::SubmitVulkan(const kiki::DrawList& drawings, bool capture_with
             vk::ImageLayout::eColorAttachmentOptimal);
         ErrorHandling::Ensure(recorded, "A due pre-UI diagnostic capture was not recorded");
     }
+    state_->display_overlay = true;
     state_->ui_renderer_->Upload(drawings);
     if (capture_without_ui || state_->ui_renderer_->GetDrawCallCount() != 0)
     {
@@ -1036,6 +1113,7 @@ void Application::SubmitVulkan(const kiki::DrawList& drawings, bool capture_with
         frame.command_buffer.endRendering();
     }
 
+    state_->display_overlay = false;
     const bool captured_with_ui =
         state_->diagnostic_runner_ &&
         state_->diagnostic_runner_->RecordReadback(

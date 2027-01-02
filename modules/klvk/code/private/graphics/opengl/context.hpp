@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ class Window;
 
 namespace gl
 {
+void ReadRgba(u32 framebuffer, edt::Vec2<u32> size, std::span<std::byte> result);
 class Context
 {
 public:

@@ -20,6 +20,7 @@ public:
 
     // A frame is prepared outside the rendering pass, then drawn inside its colour-only overlay pass.
     void Upload(const kiki::DrawList& commands);
+    void UploadTarget(const kiki::DrawList& commands, const rhi::Texture& destination);
     void Render();
 
     // Registration retains the texture until all frames using it have completed.
@@ -33,6 +34,7 @@ public:
     [[nodiscard]] size_t GetDrawCallCount() const noexcept;
 
 private:
+    void Prepare(const kiki::DrawList&, edt::Vec2f, std::shared_ptr<const void> target);
     struct State;
     std::unique_ptr<State> state_;
 };
