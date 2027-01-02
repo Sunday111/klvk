@@ -129,8 +129,10 @@ an empty rectangle. Drop a tab on the top strip of the centre to dock it there, 
 Without a centre registration the remaining rectangle stays available to the application.
 
 `ui.Image` returns the full bounds and the visible clip. After laying out all panels, use
-`ui.ImageContains(image, point)` to check clipping and which window is on top. For a new press, use
-`ui.MousePressPosition(button)` so motion later in the frame cannot change where the drag began.
+`ui.ImageContains(image, point)` to check clipping and which window is on top. Use `ui.ImagePressed(image, button)`
+for a press on the image. It checks both the panel on screen at the press and the current layout. The button
+defaults to left. Use `ui.MousePressPosition(button)` to locate the start of a drag. On the release frame,
+`ui.MouseReleasePosition(button)` gives the endpoint before any subsequent pointer motion.
 
 Drag a tab to another dock or into the centre to float it. Drag a floating title bar to reposition the window.
 The close button returns the panel to its home dock. Call `Reset()` outside the draw callback to restore defaults.

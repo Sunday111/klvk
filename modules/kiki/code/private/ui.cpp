@@ -92,7 +92,7 @@ struct Context::State
     Font* font{};
     Buttons<Key> keys;
     Buttons<ButtonId> mouse;
-    Vec2f size{}, pos{}, previous{}, click{}, release{}, wheel{}, pending_wheel{}, offset{};
+    Vec2f size{}, pos{}, previous{}, wheel{}, pending_wheel{}, offset{}, previous_offset{};
     std::array<float, 5> times{-1, -1, -1, -1, -1};
     std::array<Vec2f, 5> points{};
     std::array<bool, 5> twice{};
@@ -118,9 +118,11 @@ struct Context::State
     std::vector<WheelTarget> wheel_targets;
     IdType wheel_child{};
     bool chrome{}, activation_consumed{}, over_overlay{};
-    std::array<Vec2f, static_cast<size_t>(ButtonId::Count)> press_origin{};
-    std::array<bool, static_cast<size_t>(ButtonId::Count)> overlay_drag{};
-    IdType modal{}, current{}, top{}, active{}, focus{}, pressed{}, released{};
+    std::array<Vec2f, static_cast<size_t>(ButtonId::Count)> press_origin{}, release_position{};
+    std::array<bool, static_cast<size_t>(ButtonId::Count)> overlay_drag{}, grip_press{};
+    std::array<ImageRegion, static_cast<size_t>(ButtonId::Count)> pressed_image{};
+    std::vector<ImageRegion> images;
+    IdType modal{}, press_modal{}, current{}, top{}, release_top{}, active{}, focus{}, pressed{}, released{};
     bool hovered{}, typing{}, consumed{}, mouse_capture{}, focus_seen{}, active_seen{};
     std::vector<bool> disabled{false};
     DrawList draws, sorted;
@@ -161,23 +163,34 @@ void Context::Move(Vec2f p)
 }
 void Context::Mouse(ButtonId b, bool down)
 {
-    if (b >= ButtonId::Count) return;
-    if (down && !MouseDown(b))
+    if (b >= ButtonId::Count || down == MouseDown(b)) return;
+    if (down)
     {
-        s->press_origin[static_cast<size_t>(b)] = s->pos;
-        // Motion later in the same frame must not change ownership of this drag.
-        s->overlay_drag[static_cast<size_t>(b)] =
-            s->modal || std::ranges::any_of(
-                            s->order,
-                            [&](IdType id)
-                            {
-                                const auto& panel = s->panels.at(id);
-                                return panel.layer != Layer::Fixed && panel.Hit(s->pos);
-                            });
+        const auto index = static_cast<size_t>(b);
+        s->press_origin[index] = s->pos;
+        // A panel may move or be raised before the next layout.
+        IdType owner = 0;
+        for (auto id : s->order)
+        {
+            if (s->panels.at(id).Hit(s->pos)) owner = id;
+        }
+        s->grip_press[index] = owner && s->panels.at(owner).resize_grip.Contains(s->pos);
+        if (b == ButtonId::Left) s->press_modal = s->modal;
+        if (s->modal) owner = s->modal;
+        auto& image = s->pressed_image[index];
+        image = {};
+        for (const auto& region : s->images)
+        {
+            if (region.window == owner && region.clip.Contains(s->pos)) image = region;
+        }
+        s->overlay_drag[index] = s->modal || (owner && s->panels.at(owner).layer != Layer::Fixed);
     }
-    if (!down) s->overlay_drag[static_cast<size_t>(b)] = false;
+    else
+    {
+        s->overlay_drag[static_cast<size_t>(b)] = false;
+        s->release_position[static_cast<size_t>(b)] = s->pos;
+    }
     s->mouse.Set(b, down);
-    if (b == ButtonId::Left) (down ? s->click : s->release) = s->pos;
 }
 void Context::Keyboard(Key k, bool down)
 {
@@ -259,11 +272,11 @@ bool Context::WasFocused(uint64_t id) const
 }
 Vec2f Context::PressPosition() const
 {
-    return s->click;
+    return MousePressPosition(ButtonId::Left);
 }
 Vec2f Context::ReleasePosition() const
 {
-    return s->release;
+    return s->release_position[static_cast<size_t>(ButtonId::Left)];
 }
 View Context::Characters() const
 {
@@ -374,6 +387,11 @@ void Context::BeginFrame(Vec2f size, float dt)
     s->pending_edits.clear();
     s->keys.Advance();
     s->mouse.Advance();
+    // A previous drag can end just before the next press in this frame.
+    s->images.clear();
+    s->previous_offset = s->offset;
+    s->released = MouseClicked(ButtonId::Left) && MouseDown(ButtonId::Left) ? s->active : 0;
+    if (MouseClicked(ButtonId::Left)) s->active = 0;
     s->wheel = std::exchange(s->pending_wheel, Vec2f{});
     s->chars.swap(s->pending_chars);
     s->pending_chars.clear();
@@ -381,20 +399,21 @@ void Context::BeginFrame(Vec2f size, float dt)
     {
         s->twice[i] = false;
         if (!s->mouse.press[i]) continue;
-        auto d = s->pos - s->points[i];
+        auto d = s->press_origin[i] - s->points[i];
         s->twice[i] = s->time - s->times[i] < .32f && std::abs(d.x()) + std::abs(d.y()) < 6 * Scale();
         s->times[i] = s->time;
-        s->points[i] = s->pos;
+        s->points[i] = s->press_origin[i];
     }
     s->activation_consumed = false;
-    s->pressed = s->released = s->top = 0;
+    s->pressed = s->release_top = s->top = 0;
     s->count = 0;
-    s->active_seen = s->focus_seen = s->consumed = false;
+    s->active_seen = s->focus_seen = false;
+    s->consumed = MouseClicked(ButtonId::Left) && s->press_modal != s->modal;
     for (auto id : s->order)
     {
         auto& p = s->panels.at(id);
-        if (p.Hit(MouseClicked(ButtonId::Left) ? s->click : s->pos)) s->top = id;
-        p.visible = false;
+        if (p.Hit(MouseClicked(ButtonId::Left) ? MousePressPosition(ButtonId::Left) : s->pos)) s->top = id;
+        if (MouseDown(ButtonId::Left) && p.Hit(ReleasePosition())) s->release_top = id;
     }
     s->over_overlay = s->modal || (s->top && s->panels.at(s->top).layer != Layer::Fixed);
     if (s->modal) s->top = s->modal;
@@ -405,10 +424,16 @@ void Context::BeginFrame(Vec2f size, float dt)
     }
     s->wheel_targets.clear();
     s->mouse_capture = s->top || s->active;
-    if (MouseClicked(ButtonId::Left))
+    if (MouseClicked(ButtonId::Left) && !s->consumed)
     {
         if (s->top && s->panels.contains(s->top)) s->Raise(s->top);
         Focus(0);
+    }
+    for (auto id : s->order)
+    {
+        auto& panel = s->panels.at(id);
+        if (!MouseDown(ButtonId::Left) && panel.Hit(ReleasePosition())) s->release_top = id;
+        panel.visible = false;
     }
     if (KeyPressed(Key::Tab) && !s->stops.empty())
     {
@@ -521,7 +546,7 @@ bool Context::Interact(uint64_t id, Rect r)
 }
 bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
 {
-    bool clipped = true, clicked = false;
+    bool clipped = true, clicked = false, released_inside = false;
     s->hovered = false;
     const bool eligible = s->Eligible();
     for (auto r : regions)
@@ -530,7 +555,8 @@ bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
         if (area.size.x() <= 0 || area.size.y() <= 0) continue;
         clipped = false;
         s->hovered |= eligible && area.Contains(s->pos);
-        clicked |= eligible && MouseClicked(ButtonId::Left) && area.Contains(s->click);
+        released_inside |= (!s->release_top || s->release_top == s->current) && area.Contains(ReleasePosition());
+        clicked |= eligible && MouseClicked(ButtonId::Left) && area.Contains(MousePressPosition(ButtonId::Left));
     }
     if (s->disabled.back() || (s->modal && s->current != s->modal) || (clipped && !Held(id)))
     {
@@ -540,8 +566,10 @@ bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
         return false;
     }
     if (!s->chrome && !clipped) s->stops.push_back(id);
+    const bool previous_release = Released(id);
     if (!s->consumed && clicked)
     {
+        if (previous_release) s->released = 0;
         s->pressed = s->active = id;
         s->consumed = true;
         Focus(id);
@@ -550,13 +578,14 @@ bool Context::InteractRegions(uint64_t id, std::span<const Rect> regions)
     if (Held(id))
     {
         s->active_seen = true;
-        if (s->mouse.up[0])
+        if (s->mouse.up[0] && !MouseDown(ButtonId::Left))
         {
             s->released = id;
             s->active = 0;
-            return s->hovered;
+            return released_inside;
         }
     }
+    if (previous_release) return released_inside;
     if (s->activation_consumed || !Focused(id) || s->typing) return false;
     if (!KeyPressed(Key::Enter) && !KeyPressed(Key::Space)) return false;
     s->activation_consumed = true;
@@ -656,6 +685,7 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         p.layer = layer;
         s->Raise(id);
     }
+    const auto previous_area = p.area;
     if (created || options.reset) p.collapsed = options.collapsed;
     if (created || options.reset || options.fixed)
     {
@@ -672,12 +702,24 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     auto& r = p.area;
     const float h = LineHeight(), pad = Pixels(style::WindowPadding);
     auto drag = Id("#drag"), resize = Id("#resize");
-    if (Held(drag)) r.position = s->pos - s->offset;
-    if (Held(resize)) r.size = s->pos - s->offset;
-    for (size_t i = 0; i < 2; i++)
+    const auto release = MouseReleasePosition(ButtonId::Left);
+    const auto pointer = release.value_or(s->pos);
+    if (Held(drag) || Released(drag)) r.position = pointer - s->previous_offset;
+    if (Held(resize) || Released(resize)) r.size = pointer - s->previous_offset;
+    auto constrain = [&]
     {
-        r.size[i] = std::min(s->size[i], std::max(options.minimum[i], r.size[i]));
-        r.position[i] = std::clamp(r.position[i], 0.f, std::max(0.f, s->size[i] - (i == 0 ? r.size.x() : h)));
+        for (size_t i = 0; i < 2; i++)
+        {
+            r.size[i] = std::min(s->size[i], std::max(options.minimum[i], r.size[i]));
+            r.position[i] = std::clamp(r.position[i], 0.f, std::max(0.f, s->size[i] - (i == 0 ? r.size.x() : h)));
+        }
+    };
+    constrain();
+    // Do not activate a control which moved under a second press before the layout was painted.
+    if ((Released(drag) || Released(resize)) && MouseClicked(ButtonId::Left) && (!s->top || s->top == id) &&
+        (r.position != previous_area.position || r.size != previous_area.size))
+    {
+        s->consumed = true;
     }
     p.visible = true;
     p.save = options.save;
@@ -688,12 +730,17 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
     l.panel = &p;
     l.clip = {.position = {}, .size = s->size};
     s->chrome = true;
-    Rect bar{.position = r.position, .size = {r.size.x(), h}};
-    Rect close{.position = bar.position + Vec2f{bar.size.x() - h, 0}, .size = {h, h}};
-    Rect toggle{.position = bar.position, .size = {h, h}};
-    Rect title = bar;
-    title.position.x() += h;
-    title.size.x() -= open ? 2 * h : h;
+    Rect bar, close, toggle, title;
+    auto layout_title = [&]
+    {
+        bar = {.position = r.position, .size = {r.size.x(), h}};
+        close = {.position = bar.position + Vec2f{bar.size.x() - h, 0}, .size = {h, h}};
+        toggle = {.position = bar.position, .size = {h, h}};
+        title = bar;
+        title.position.x() += h;
+        title.size.x() -= open ? 2 * h : h;
+    };
+    layout_title();
     if (options.title)
     {
         if (open && Interact(Id("#close"), close)) *open = false;
@@ -701,11 +748,34 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         if (!options.fixed)
         {
             Interact(drag, title);
-            if (Pressed(drag)) s->offset = s->click - r.position;
-            if (Hovered() && MouseDoubleClicked(ButtonId::Left)) p.collapsed = !p.collapsed;
+            if (Pressed(drag))
+            {
+                s->offset = MousePressPosition(ButtonId::Left) - r.position;
+                r.position = (MouseDown(ButtonId::Left) ? s->pos : pointer) - s->offset;
+                constrain();
+                layout_title();
+                if (MouseDoubleClicked(ButtonId::Left)) p.collapsed = !p.collapsed;
+            }
         }
     }
     if (layer == Layer::Modal) p.collapsed = false;
+    p.resize_grip = {};
+    auto ui_grip_color = Get(style::Field);
+    if (!p.collapsed && !options.fixed && !options.autosize)
+    {
+        const float grip = Pixels(style::ResizeGrip);
+        const Vec2f extent{grip, grip};
+        Interact(resize, {.position = r.position + r.size - extent, .size = extent});
+        if (Pressed(resize))
+        {
+            s->offset = MousePressPosition(ButtonId::Left) - r.size;
+            r.size = (MouseDown(ButtonId::Left) ? s->pos : pointer) - s->offset;
+            constrain();
+            layout_title();
+        }
+        p.resize_grip = {.position = r.position + r.size - extent, .size = extent};
+        if (Hovered()) ui_grip_color = Get(style::Accent);
+    }
     Rect box = r;
     if (p.collapsed) box.size.y() = h;
     p.painted = box;
@@ -730,16 +800,7 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
         Chevron(*this, toggle, !p.collapsed);
         Label(title, Visible(name), Get(style::Text));
     }
-    p.resize_grip = {};
-    if (!p.collapsed && !options.fixed && !options.autosize)
-    {
-        const float grip = Pixels(style::ResizeGrip);
-        Rect corner{.position = r.position + r.size - Vec2f{grip, grip}, .size = {grip, grip}};
-        p.resize_grip = corner;
-        Interact(resize, corner);
-        if (Pressed(resize)) s->offset = s->click - r.size;
-        Fill(corner, Hovered() ? Get(style::Accent) : Get(style::Field));
-    }
+    if (p.resize_grip.size.Min() > 0) Fill(p.resize_grip, ui_grip_color);
     if (layer != Layer::Fixed) Border(box, Get(style::WindowBorder), Pixels(style::WindowBorderWidth));
     Vec2f inset{pad, pad + (options.title ? h : 0.f)};
     l.clip = Clip(l.clip, {.position = r.position + inset, .size = r.size - inset - Vec2f{pad, pad}});
@@ -758,7 +819,7 @@ bool Context::BeginWindow(View name, WindowOptions options, bool* open)
             .position = l.clip.position + Vec2f{l.clip.size.x() - scrollbar, p.scroll.y() * length / height},
             .size = {scrollbar, length}};
         Interact(scroll_id, thumb);
-        if (Pressed(scroll_id)) s->offset = s->click - thumb.position;
+        if (Pressed(scroll_id)) s->offset = MousePressPosition(ButtonId::Left) - thumb.position;
         if (Held(scroll_id))
         {
             p.scroll.y() =
@@ -1093,6 +1154,28 @@ Vec2f Context::MousePressPosition(ButtonId button) const
     return s->press_origin.at(static_cast<size_t>(button));
 }
 
+std::optional<Vec2f> Context::MouseReleasePosition(ButtonId button) const
+{
+    const auto index = static_cast<size_t>(button);
+    if (button >= ButtonId::Count || !s->mouse.up[index]) return {};
+    return s->release_position[index];
+}
+
+void Context::DiscardPanelPress()
+{
+    if (s->current == s->top && MouseClicked(ButtonId::Left)) s->consumed = true;
+}
+
+bool Context::ImagePressed(const ImageRegion& image, ButtonId button) const
+{
+    if (!MouseClicked(button) || (button == ButtonId::Left && s->consumed)) return false;
+    const auto index = static_cast<size_t>(button);
+    const auto& displayed = s->pressed_image[index];
+    return displayed.window == image.window && displayed.scope == image.scope &&
+           displayed.bounds.position == image.bounds.position && displayed.bounds.size == image.bounds.size &&
+           !s->grip_press[index] && ImageContains(image, MousePressPosition(button));
+}
+
 bool Context::ImageContains(const ImageRegion& image, Vec2f point) const
 {
     if (!image.window || (s->modal && s->modal != image.window) || !image.clip.Contains(point)) return false;
@@ -1107,7 +1190,13 @@ ImageRegion Context::Image(TextureId texture, Vec2f size, Vec2f a, Vec2f b)
 {
     const auto bounds = Place(size);
     Emit(bounds, {.r = 255, .g = 255, .b = 255}, {}, texture, a, b);
-    return {.bounds = bounds, .clip = Clip(bounds, s->layout.clip), .window = s->disabled.back() ? 0 : s->current};
+    ImageRegion image{
+        .bounds = bounds,
+        .clip = Clip(bounds, s->layout.clip),
+        .window = s->disabled.back() ? 0 : s->current,
+        .scope = Id("##image")};
+    s->images.push_back(image);
+    return image;
 }
 void Context::BeginChild(View name, Vec2f size)
 {
